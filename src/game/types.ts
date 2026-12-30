@@ -23,6 +23,16 @@ export type AIDoctrine =
 
 export type DifficultyLevel = 'standard' | 'commander' | 'brutal';
 
+export type ResourceKind = 'oil' | 'minerals' | 'agriculture';
+
+export interface ResourceStockpile {
+  oil: number;
+  minerals: number;
+  agriculture: number;
+}
+
+export type DiplomacyStatus = 'neutral' | 'pact' | 'allied' | 'war';
+
 export interface FlagSpec {
   layout: 'h-tri' | 'v-tri' | 'h-stripes' | 'diag' | 'cross' | 'canton' | 'solid';
   colors: string[];
@@ -50,6 +60,28 @@ export interface CountryDef {
   maritimeNeighbors?: string[]; // sea-crossings allowed (e.g. Madagascar <-> Mozambique)
 }
 
+export type OperationMode = 'ground' | 'naval' | 'airborne' | 'missile_strike';
+
+export interface DamageActivityEntry {
+  id: string;
+  countryId: string;
+  countryName: string;
+  activityType:
+    | 'airstrike'
+    | 'missile_strike'
+    | 'emp'
+    | 'bunker_ko'
+    | 'radar_ko'
+    | 'fuel_ko'
+    | 'artillery'
+    | 'capture'
+    | 'battle';
+  summary: string;
+  civilianCasualties: number;
+  damageDelta: number;
+  elapsedSec: number;
+}
+
 export interface CountryState {
   id: string;
   ownerId: string; // original nation ID representing the controlling empire
@@ -63,6 +95,14 @@ export interface CountryState {
   morale: number; // 40-100
   underAttackTimer: number;
   captureFlash: number;
+  damagePct: number; // 0-100 cumulative war damage
+  civilianCasualties: number;
+  militaryLosses: number;
+  structuresDestroyed: number;
+  cratersCount: number;
+  timesAttacked: number;
+  timeUnderFireSec: number;
+  lastActivity: string;
 }
 
 export interface FactionState {
@@ -77,6 +117,7 @@ export interface FactionState {
   territoriesLost: number;
   territoriesCaptured: number;
   eliminated: boolean;
+  resources: ResourceStockpile;
 }
 
 export interface ActiveAssault {
@@ -92,6 +133,8 @@ export interface ActiveAssault {
   phase: 'marching' | 'clash';
   clashTimer: number;
   isNaval: boolean;
+  isLongRange?: boolean;
+  operationType?: OperationMode;
   isPlayerInvolved: boolean;
   playerWonManual?: boolean;
 }
@@ -104,6 +147,7 @@ export interface BattleLogEntry {
 }
 
 export interface CampaignState {
+  campaignId: string;
   playerFactionId: string;
   difficulty: DifficultyLevel;
   elapsedSeconds: number;
@@ -115,9 +159,17 @@ export interface CampaignState {
   factions: Record<string, FactionState>;
   assaults: ActiveAssault[];
   logs: BattleLogEntry[];
+  damageFeed: DamageActivityEntry[];
+  totalCivilianCasualties: number;
+  totalMilitaryKills: number;
+  totalStructuresDestroyed: number;
+  totalDamageEvents: number;
   battlesWon: number;
   battlesLost: number;
   airstrikesUsed: number;
+  diplomacy: Record<string, Record<string, DiplomacyStatus>>;
+  economyMultiplier: number;
+  resourceMultiplier: number;
   outcome: 'none' | 'victory' | 'defeat';
   endSnapshot?: EndRunSnapshot;
 }
@@ -448,6 +500,12 @@ export interface TacticalArenaState {
   flash: number; // brief white-gold screen bloom on huge explosions
   playerKills: number;
   enemyKills: number;
+  operationType?: OperationMode;
+  structuresDestroyedCount: number;
+  empStrikesUsed: number;
+  airstrikesUsed: number;
+  civilianCasualties: number;
+  damageActivities: string[];
   status: 'active' | 'victory' | 'defeat';
   finishTimer: number;
 }
@@ -472,4 +530,6 @@ export const UPGRADE_COSTS = {
   airbase: [260, 480],
   reinforce: 95,
   airstrike: 140,
+  missileStrike: 185,
+  airborneCost: 65,
 } as const;

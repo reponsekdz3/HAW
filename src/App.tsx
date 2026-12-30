@@ -6,9 +6,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
+  Database,
+  Lightbulb,
   Maximize2,
   Pause,
   Play,
+  Shield,
+  User,
   Volume2,
   VolumeX,
   ZoomIn,
@@ -27,6 +31,7 @@ import {
   createTacticalArena,
   getOwnedCountries,
   launchAssault,
+  launchLongRangeOperation,
   purchaseUpgrade,
   stepCampaign,
   triggerMapAirstrike,
@@ -38,15 +43,33 @@ import type {
   EndRunSnapshot,
   GameScreen,
   PlayerWeaponId,
+  ResourceKind,
   SaveRecord,
   TacticalArenaState,
 } from './game/types';
+import {
+  buyResourceWithBudget,
+  proposeDiplomacyAction,
+  tradeResourceForBudget,
+} from './game/resourcesAndDiplomacy';
 import { AfricaMapCanvas, type MapBurstRequest } from './components/AfricaMapCanvas';
+import { AuthProfileModal } from './components/AuthProfileModal';
 import { CountryInspector } from './components/CountryInspector';
+import { FeedbackModal } from './components/FeedbackModal';
 import { FlagBadge } from './components/FlagBadge';
+import { ManagementModal } from './components/ManagementModal';
 import { GameOverModal, PauseModal } from './components/Modals';
 import { TacticalBattleView } from './components/TacticalBattleCanvas';
 import { TitleScreen } from './components/TitleScreen';
+import { WarArchiveModal } from './components/WarArchiveModal';
+import {
+  appendWarLog,
+  recordCampaignStart,
+  saveWarRecord,
+  syncCampaignSummary,
+  upsertCountryDamage,
+} from './firebase/warLogService';
+import { useFirebase } from './firebase/FirebaseProvider';
 
 const STORAGE_KEY = 'iron_horizon_africa_save_v1';
 
@@ -93,7 +116,12 @@ export default function App() {
   const [zoomSignal, setZoomSignal] = useState({ id: 0, delta: 1 });
   const [activeArena, setActiveArena] = useState<TacticalArenaState | null>(null);
   const [endSnapshot, setEndSnapshot] = useState<EndRunSnapshot | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [, setUiTick] = useState(0);
+  const { user, profile, appConfig, isSuperAdmin } = useFirebase();
 
   const campaignRef = useRef<CampaignState | null>(null);
   const burstQueueRef = useRef<MapBurstRequest[]>([]);
@@ -131,6 +159,8 @@ export default function App() {
   const startCampaign = useCallback(
     (nationId: string, diff: DifficultyLevel = difficulty) => {
       const fresh = createInitialCampaign(nationId, diff);
+      fresh.economyMultiplier = appConfig.economyMultiplier || 1;
+      fresh.resourceMultiplier = appConfig.resourceMultiplier || 1;
       campaignRef.current = fresh;
       setSelectedCountryId(nationId);
       setPreviewNationId(nationId);
@@ -143,8 +173,17 @@ export default function App() {
       writeSaveRecord(nextSave);
       warAudio.playWarHorn();
       (document.activeElement as HTMLElement | null)?.blur?.();
+      if (user) {
+        const def = COUNTRIES_BY_ID[nationId];
+        void recordCampaignStart(
+          fresh.campaignId,
+          nationId,
+          def?.name ?? nationId,
+          diff
+        ).catch((err) => console.error('Cloud campaign init skipped:', err));
+      }
     },
-    [difficulty, save]
+    [appConfig.economyMultiplier, appConfig.resourceMultiplier, difficulty, save, user]
   );
 
   // ?autostart=1 support to jump directly into active play
@@ -192,6 +231,17 @@ export default function App() {
             };
             setSave(nextSave);
             writeSaveRecord(nextSave);
+            if (user) {
+              void syncCampaignSummary(camp.campaignId, {
+                countriesCaptured: getOwnedCountries(camp, camp.playerFactionId).length,
+                totalCivilianCasualties: camp.totalCivilianCasualties,
+                totalMilitaryKills: camp.totalMilitaryKills,
+                totalStructuresDestroyed: camp.totalStructuresDestroyed,
+                totalTimeTakenSec: camp.elapsedSeconds,
+                totalDamageEvents: camp.totalDamageEvents,
+                status: ev.type,
+              }).catch((err) => console.error('Cloud campaign end sync skipped:', err));
+            }
             setScreen('gameover');
             if (ev.type === 'victory') warAudio.playVictory();
             else warAudio.playDefeat();
@@ -308,6 +358,154 @@ export default function App() {
     [forceHudRefresh, pushBurst]
   );
 
+  const persistLatestDamage = useCallback(
+    (
+      camp: CampaignState,
+      targetId: string,
+      opts?: {
+        opType?: 'ground' | 'naval' | 'airborne' | 'missile_strike' | 'airstrike';
+        weapon?: 'jet' | 'tank' | 'mlrs' | 'strategic';
+        outcome?: 'victory' | 'defeat' | 'strike';
+        timeTaken?: number;
+        craters?: number;
+        structures?: number;
+        enemyLosses?: number;
+        playerLosses?: number;
+        activities?: string[];
+      }
+    ) => {
+      if (!user) return;
+      const latest = camp.damageFeed[0];
+      if (!latest) return;
+      const targetName = COUNTRIES_BY_ID[targetId]?.name ?? targetId;
+      const attackerName = COUNTRIES_BY_ID[camp.playerFactionId]?.name ?? camp.playerFactionId;
+      void appendWarLog({
+        campaignId: camp.campaignId,
+        countryId: targetId,
+        countryName: targetName,
+        activityType: latest.activityType,
+        summary: latest.summary,
+        civilianCasualties: latest.civilianCasualties,
+        damageDelta: latest.damageDelta,
+        elapsedSec: latest.elapsedSec,
+      }).catch((err) => console.error('WarLog sync skipped:', err));
+
+      void upsertCountryDamage({
+        countryId: targetId,
+        countryName: targetName,
+        damageDelta: latest.damageDelta,
+        civilianCasualtiesDelta: latest.civilianCasualties,
+        militaryLossesDelta: (opts?.enemyLosses ?? 0) + (opts?.playerLosses ?? 0) || Math.round(latest.damageDelta * 2),
+        structuresDestroyedDelta: opts?.structures ?? 1,
+        cratersDelta: opts?.craters ?? 2,
+        timeUnderFireDelta: opts?.timeTaken ?? 12,
+        lastActivity: latest.summary,
+      }).catch((err) => console.error('CountryDamage sync skipped:', err));
+
+      if (opts?.opType) {
+        void saveWarRecord({
+          campaignId: camp.campaignId,
+          attackerId: camp.playerFactionId,
+          attackerName,
+          defenderId: targetId,
+          defenderName: targetName,
+          operationType: opts.opType,
+          outcome: opts.outcome ?? 'strike',
+          weaponUsed: opts.weapon ?? 'strategic',
+          timeTakenSec: opts.timeTaken ?? 15,
+          civilianCasualties: latest.civilianCasualties,
+          militaryKills: opts.enemyLosses ?? Math.round(latest.damageDelta * 2),
+          enemyLosses: opts.enemyLosses ?? Math.round(latest.damageDelta * 2),
+          playerLosses: opts.playerLosses ?? 0,
+          structuresDestroyed: opts.structures ?? 1,
+          cratersCreated: opts.craters ?? 2,
+          damagePct: latest.damageDelta,
+          activities: opts.activities && opts.activities.length > 0 ? opts.activities : [latest.summary],
+        }).catch((err) => console.error('WarRecord sync skipped:', err));
+      }
+
+      void syncCampaignSummary(camp.campaignId, {
+        countriesCaptured: getOwnedCountries(camp, camp.playerFactionId).length,
+        totalCivilianCasualties: camp.totalCivilianCasualties,
+        totalMilitaryKills: camp.totalMilitaryKills,
+        totalStructuresDestroyed: camp.totalStructuresDestroyed,
+        totalTimeTakenSec: camp.elapsedSeconds,
+        totalDamageEvents: camp.totalDamageEvents,
+        status: camp.outcome === 'none' ? 'active' : camp.outcome,
+      }).catch((err) => console.error('CampaignSummary sync skipped:', err));
+    },
+    [user]
+  );
+
+  const handleTradeResource = useCallback(
+    (kind: ResourceKind, mode: 'sell' | 'buy') => {
+      const camp = campaignRef.current;
+      if (!camp) return;
+      const ok =
+        mode === 'sell'
+          ? tradeResourceForBudget(camp, camp.playerFactionId, kind, 20)
+          : buyResourceWithBudget(camp, camp.playerFactionId, kind, 20);
+      if (ok) {
+        warAudio.playUpgrade();
+        forceHudRefresh();
+      }
+    },
+    [forceHudRefresh]
+  );
+
+  const handleDiplomacy = useCallback(
+    (targetFactionId: string, action: 'pact' | 'alliance' | 'war' | 'aid') => {
+      const camp = campaignRef.current;
+      if (!camp) return;
+      const res = proposeDiplomacyAction(camp, targetFactionId, action);
+      if (res.ok) {
+        camp.logs.unshift({
+          id: `dip-${Date.now()}`,
+          text: res.message,
+          tone: action === 'war' ? 'enemy' : 'ally',
+          time: camp.elapsedSeconds,
+        });
+        warAudio.playSelect();
+        pushBurst(
+          targetFactionId,
+          action === 'war' ? '#ff3b5c' : action === 'alliance' ? '#39ff9e' : '#22f3ff',
+          action === 'alliance',
+          action === 'war' ? 'WAR!' : action === 'alliance' ? 'ALLIED' : action === 'pact' ? 'PACT' : 'AID'
+        );
+        forceHudRefresh();
+      }
+    },
+    [forceHudRefresh, pushBurst]
+  );
+
+  const handleLongRangeOp = useCallback(
+    (fromId: string, toId: string, mode: 'airborne' | 'missile_strike') => {
+      const camp = campaignRef.current;
+      if (!camp) return;
+      const res = launchLongRangeOperation(camp, fromId, toId, mode, 0.65);
+      if (res) {
+        if (mode === 'missile_strike') {
+          warAudio.playJetPass();
+          warAudio.playExplosion(true, true);
+          pushBurst(toId, '#22f3ff', true, 'MISSILE HIT');
+          persistLatestDamage(camp, toId, {
+            opType: 'missile_strike',
+            weapon: 'strategic',
+            outcome: 'strike',
+            timeTaken: 18,
+            craters: 4,
+            structures: 1,
+          });
+        } else {
+          warAudio.playWarHorn();
+          pushBurst(toId, '#ffd166', true, 'AIRBORNE!');
+        }
+        forceHudRefresh();
+      }
+    },
+    [forceHudRefresh, persistLatestDamage, pushBurst]
+  );
+
   const handleAirstrike = useCallback(
     (targetCountryId: string) => {
       const camp = campaignRef.current;
@@ -316,10 +514,18 @@ export default function App() {
         warAudio.playJetPass();
         warAudio.playExplosion(true);
         pushBurst(targetCountryId, '#ff6a33', true, 'AIRSTRIKE');
+        persistLatestDamage(camp, targetCountryId, {
+          opType: 'airstrike',
+          weapon: 'strategic',
+          outcome: 'strike',
+          timeTaken: 12,
+          craters: 3,
+          structures: 1,
+        });
         forceHudRefresh();
       }
     },
-    [forceHudRefresh, pushBurst]
+    [forceHudRefresh, persistLatestDamage, pushBurst]
   );
 
   const handleEnterBattle = useCallback(
@@ -347,12 +553,23 @@ export default function App() {
         } else {
           pushBurst(arena.toCountryId, '#e04f3e', true, 'DEFEAT');
         }
+        persistLatestDamage(camp, arena.toCountryId, {
+          opType: arena.operationType ?? 'ground',
+          weapon: arena.hero.weapon,
+          outcome: arena.status === 'victory' ? 'victory' : 'defeat',
+          timeTaken: arena.elapsed,
+          craters: arena.craters.length,
+          structures: arena.structuresDestroyedCount,
+          enemyLosses: arena.playerKills,
+          playerLosses: arena.enemyKills,
+          activities: arena.damageActivities,
+        });
       }
       setActiveArena(null);
       setScreen('playing');
       forceHudRefresh();
     },
-    [forceHudRefresh, pushBurst]
+    [forceHudRefresh, persistLatestDamage, pushBurst]
   );
 
   const camp = campaignRef.current;
@@ -368,16 +585,21 @@ export default function App() {
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#09131b]">
-      {/* TITLE SCREEN */}
+      {/* TITLE / INTERACTIVE LANDING SCREEN */}
       {screen === 'title' && (
         <TitleScreen
           bestScore={save.bestScore}
           wins={save.wins}
+          featuredNationId={appConfig.featuredNationId}
           onStartSelect={() => {
             warAudio.playSelect();
             setScreen('selecting');
           }}
-          onQuickSkirmish={() => startCampaign(previewNationId, difficulty)}
+          onQuickSkirmish={(nationId) => startCampaign(nationId, difficulty)}
+          onOpenAuth={() => setAuthOpen(true)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+          onOpenArchive={() => setArchiveOpen(true)}
+          onOpenAdmin={() => setAdminOpen(true)}
         />
       )}
 
@@ -441,12 +663,46 @@ export default function App() {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => setScreen('title')}
-                  className="pointer-events-auto war-btn-ghost rounded px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
-                >
-                  Back to Title
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto">
+                  <button
+                    onClick={() => setFeedbackOpen(true)}
+                    className="war-btn-ghost rounded px-2.5 sm:px-3 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5 text-[#ffd166]" />
+                    <span className="hidden sm:inline">Ideas</span>
+                  </button>
+                  <button
+                    onClick={() => setArchiveOpen(true)}
+                    className="war-btn-emp rounded px-2.5 sm:px-3.5 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">War Archive</span>
+                  </button>
+                  {isSuperAdmin && (
+                    <button
+                      onClick={() => setAdminOpen(true)}
+                      className="war-btn-neon-gold rounded px-2.5 sm:px-3 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Shield className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Admin</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setAuthOpen(true)}
+                    className="war-panel rounded px-2.5 sm:px-3 py-2 text-xs font-bold text-[#eef7ff] border border-[#22f3ff]/35 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <User className="w-3.5 h-3.5 text-[#22f3ff]" />
+                    <span className="hidden sm:inline max-w-[90px] truncate">
+                      {user ? profile?.callsign || 'Profile' : 'Sign In'}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => setScreen('title')}
+                    className="war-btn-ghost rounded px-3 sm:px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+                  >
+                    Title
+                  </button>
+                </div>
               </div>
 
               {/* Right-side Country Selection Drawer */}
@@ -468,6 +724,7 @@ export default function App() {
                   }}
                   onStartCampaign={(id) => startCampaign(id, difficulty)}
                   onAttack={handleAttack}
+                  onLongRangeOp={handleLongRangeOp}
                   onUpgrade={handleUpgrade}
                   onAirstrike={handleAirstrike}
                   onEnterBattle={handleEnterBattle}
@@ -486,7 +743,7 @@ export default function App() {
                   className="flex items-center gap-2.5 text-left hover:opacity-90"
                   title="Focus capital"
                 >
-                  <FlagBadge flag={playerDef.flag} name={playerDef.name} size="md" />
+                  <FlagBadge flag={playerDef.flag} name={playerDef.name} code={playerDef.id} size="md" />
                   <div className="hidden sm:block">
                     <div className="font-display text-sm font-bold text-[#f4eedf] leading-tight">
                       {playerDef.shortName}
@@ -501,23 +758,50 @@ export default function App() {
 
                 <div>
                   <div className="text-[10px] font-condensed tracking-wider text-[#9c9684]">
-                    TREASURY
+                    BUDGET
                   </div>
                   <div className="font-mono-tabular text-sm font-semibold text-[#f0c767]">
                     ${Math.floor(playerFaction.treasury)}
                   </div>
                 </div>
 
+                <div className="hidden sm:block">
+                  <div className="text-[10px] font-condensed tracking-wider text-[#9c9684]">
+                    OIL
+                  </div>
+                  <div className="font-mono-tabular text-sm font-semibold text-[#ffb86b]">
+                    {Math.floor(playerFaction.resources.oil)}
+                  </div>
+                </div>
+
+                <div className="hidden sm:block">
+                  <div className="text-[10px] font-condensed tracking-wider text-[#9c9684]">
+                    MINERALS
+                  </div>
+                  <div className="font-mono-tabular text-sm font-semibold text-[#7df9ff]">
+                    {Math.floor(playerFaction.resources.minerals)}
+                  </div>
+                </div>
+
+                <div className="hidden md:block">
+                  <div className="text-[10px] font-condensed tracking-wider text-[#9c9684]">
+                    AGRI
+                  </div>
+                  <div className="font-mono-tabular text-sm font-semibold text-[#39ff9e]">
+                    {Math.floor(playerFaction.resources.agriculture)}
+                  </div>
+                </div>
+
                 <div>
                   <div className="text-[10px] font-condensed tracking-wider text-[#9c9684]">
-                    TERRITORY
+                    LAND
                   </div>
                   <div className="font-mono-tabular text-sm font-semibold text-[#5fd39f]">
                     {ownedIds.length}/{TOTAL_AFRICA_COUNT}
                   </div>
                 </div>
 
-                <div className="hidden md:block">
+                <div className="hidden lg:block">
                   <div className="text-[10px] font-condensed tracking-wider text-[#9c9684]">
                     ARMY
                   </div>
@@ -576,6 +860,36 @@ export default function App() {
                   </button>
                 </div>
 
+                {isSuperAdmin && (
+                  <button
+                    onClick={() => setAdminOpen(true)}
+                    aria-label="Open management console"
+                    title="Super Admin Management Console"
+                    className="war-panel rounded-md px-2 py-2 text-[#ffd166] hover:bg-[#241a06] flex items-center gap-1 text-xs font-bold"
+                  >
+                    <Shield className="w-4 h-4" />
+                  </button>
+                )}
+
+                <button
+                  onClick={() => setFeedbackOpen(true)}
+                  aria-label="Open feedback and ideas"
+                  title="Feedback & Idea Share"
+                  className="war-panel rounded-md px-2 py-2 text-[#ffd166] hover:bg-[#152230] flex items-center gap-1 text-xs font-bold"
+                >
+                  <Lightbulb className="w-4 h-4" />
+                </button>
+
+                <button
+                  onClick={() => setArchiveOpen(true)}
+                  aria-label="Open war archive"
+                  title="War Damage Archive & Firebase Records"
+                  className="war-panel rounded-md px-2.5 py-2 text-[#22f3ff] hover:bg-[#0d2438] flex items-center gap-1.5 text-xs font-bold"
+                >
+                  <Database className="w-4 h-4" />
+                  <span className="hidden xl:inline">Archive</span>
+                </button>
+
                 <button
                   onClick={() => setMuted(warAudio.toggleMute())}
                   aria-label={muted ? 'Unmute audio' : 'Mute audio'}
@@ -617,9 +931,12 @@ export default function App() {
                     onSelectNation={(id) => setSelectedCountryId(id)}
                     onStartCampaign={(id) => startCampaign(id, difficulty)}
                     onAttack={handleAttack}
+                    onLongRangeOp={handleLongRangeOp}
                     onUpgrade={handleUpgrade}
                     onAirstrike={handleAirstrike}
                     onEnterBattle={handleEnterBattle}
+                    onTradeResource={handleTradeResource}
+                    onDiplomacy={handleDiplomacy}
                   />
                 </div>
               )}
@@ -733,9 +1050,42 @@ export default function App() {
                 setEndSnapshot(null);
                 setScreen('selecting');
               }}
+              onOpenArchive={() => setArchiveOpen(true)}
             />
           )}
         </>
+      )}
+
+      {/* WAR DAMAGE ARCHIVE & FIREBASE RECORDS MODAL */}
+      {archiveOpen && (
+        <WarArchiveModal
+          campaign={campaignRef.current}
+          onClose={() => setArchiveOpen(false)}
+        />
+      )}
+
+      {/* AUTH & COMMANDER PROFILE MODAL */}
+      {authOpen && (
+        <AuthProfileModal
+          onClose={() => setAuthOpen(false)}
+          onOpenAdmin={() => setAdminOpen(true)}
+        />
+      )}
+
+      {/* FEEDBACK & IDEA SHARE MODAL */}
+      {feedbackOpen && (
+        <FeedbackModal
+          onClose={() => setFeedbackOpen(false)}
+          onOpenAuth={() => {
+            setFeedbackOpen(false);
+            setAuthOpen(true);
+          }}
+        />
+      )}
+
+      {/* SUPER ADMIN MANAGEMENT CONSOLE */}
+      {adminOpen && (
+        <ManagementModal onClose={() => setAdminOpen(false)} />
       )}
     </div>
   );

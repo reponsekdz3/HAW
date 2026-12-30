@@ -5,10 +5,16 @@ import {
   getAllReachableNeighbors,
   isMaritimeCrossing,
 } from './africaData';
+import {
+  areFactionsFriendly,
+  getCountryResources,
+  setDiplomacyStatus,
+} from './resourcesAndDiplomacy';
 import type {
   ActiveAssault,
   BattleLogEntry,
   CampaignState,
+  DamageActivityEntry,
   DifficultyLevel,
   DestructibleStructure,
   EndRunSnapshot,
@@ -16,6 +22,7 @@ import type {
   HeroInputState,
   HeroVehicle,
   InfantryRole,
+  OperationMode,
   PlayerWeaponId,
   TacticalArenaState,
   TacticalStance,
@@ -84,6 +91,14 @@ export function createInitialCampaign(
       morale: 92,
       underAttackTimer: 0,
       captureFlash: 0,
+      damagePct: 0,
+      civilianCasualties: 0,
+      militaryLosses: 0,
+      structuresDestroyed: 0,
+      cratersCount: 0,
+      timesAttacked: 0,
+      timeUnderFireSec: 0,
+      lastActivity: 'Peacetime readiness',
     };
 
     factions[def.id] = {
@@ -98,10 +113,16 @@ export function createInitialCampaign(
       territoriesLost: 0,
       territoriesCaptured: 0,
       eliminated: false,
+      resources: {
+        oil: isPlayer ? 85 : Math.round(getCountryResources(def.id).oil * 4 + 20),
+        minerals: isPlayer ? 70 : Math.round(getCountryResources(def.id).minerals * 4 + 15),
+        agriculture: isPlayer ? 95 : Math.round(getCountryResources(def.id).agriculture * 4 + 25),
+      },
     };
   }
 
   return {
+    campaignId: `camp_${chosenId}_${Date.now()}`.replace(/[^a-zA-Z0-9_\-]/g, ''),
     playerFactionId: chosenId,
     difficulty,
     elapsedSeconds: 0,
@@ -120,9 +141,17 @@ export function createInitialCampaign(
         time: 0,
       },
     ],
+    damageFeed: [],
+    totalCivilianCasualties: 0,
+    totalMilitaryKills: 0,
+    totalStructuresDestroyed: 0,
+    totalDamageEvents: 0,
     battlesWon: 0,
     battlesLost: 0,
     airstrikesUsed: 0,
+    diplomacy: {},
+    economyMultiplier: 1,
+    resourceMultiplier: 1,
     outcome: 'none',
   };
 }
@@ -171,6 +200,171 @@ export function getAttackableTargets(
     const n = state.countries[neighborId];
     return n && n.ownerId !== from.ownerId;
   });
+}
+
+export function getLongRangeTargets(
+  state: CampaignState,
+  fromCountryId: string
+): string[] {
+  const from = state.countries[fromCountryId];
+  if (!from) return [];
+  const bordering = new Set(getAllReachableNeighbors(fromCountryId));
+  return Object.keys(state.countries).filter((id) => {
+    const c = state.countries[id];
+    return c && id !== fromCountryId && c.ownerId !== from.ownerId && !bordering.has(id);
+  });
+}
+
+export function recordCountryDamageEvent(
+  state: CampaignState,
+  input: {
+    countryId: string;
+    activityType: DamageActivityEntry['activityType'];
+    summary: string;
+    civilianCasualties: number;
+    militaryLosses: number;
+    structuresDestroyed?: number;
+    cratersDelta?: number;
+    damageDelta: number;
+    timeUnderFireDelta?: number;
+  }
+): DamageActivityEntry | null {
+  const country = state.countries[input.countryId];
+  if (!country) return null;
+  const def = COUNTRIES_BY_ID[input.countryId];
+  const civ = Math.max(0, Math.round(input.civilianCasualties));
+  const mil = Math.max(0, Math.round(input.militaryLosses));
+  const str = Math.max(0, Math.round(input.structuresDestroyed ?? 0));
+  const craters = Math.max(0, Math.round(input.cratersDelta ?? 0));
+  const dmg = Math.max(0, Math.round(input.damageDelta * 10) / 10);
+
+  country.damagePct = Math.min(100, Math.round((country.damagePct + dmg) * 10) / 10);
+  country.civilianCasualties += civ;
+  country.militaryLosses += mil;
+  country.structuresDestroyed += str;
+  country.cratersCount += craters;
+  country.timesAttacked += 1;
+  country.timeUnderFireSec = Math.round((country.timeUnderFireSec + (input.timeUnderFireDelta ?? 0)) * 10) / 10;
+  country.lastActivity = input.summary;
+
+  state.totalCivilianCasualties += civ;
+  state.totalMilitaryKills += mil;
+  state.totalStructuresDestroyed += str;
+  state.totalDamageEvents += 1;
+
+  const entry: DamageActivityEntry = {
+    id: `dmg-${Math.round(state.elapsedSeconds * 1000)}-${state.totalDamageEvents}`,
+    countryId: input.countryId,
+    countryName: def?.name ?? input.countryId,
+    activityType: input.activityType,
+    summary: input.summary,
+    civilianCasualties: civ,
+    damageDelta: dmg,
+    elapsedSec: Math.round(state.elapsedSeconds * 10) / 10,
+  };
+  state.damageFeed.unshift(entry);
+  if (state.damageFeed.length > 60) {
+    state.damageFeed.length = 60;
+  }
+  return entry;
+}
+
+export function launchLongRangeOperation(
+  state: CampaignState,
+  fromCountryId: string,
+  toCountryId: string,
+  mode: 'airborne' | 'missile_strike',
+  troopRatio = 0.65
+): ActiveAssault | boolean | null {
+  const from = state.countries[fromCountryId];
+  const to = state.countries[toCountryId];
+  if (!from || !to || from.ownerId === to.ownerId) return null;
+  const attackerFaction = state.factions[from.ownerId];
+  if (!attackerFaction) return null;
+  const targetName = COUNTRIES_BY_ID[toCountryId]?.name ?? toCountryId;
+
+  if (mode === 'missile_strike') {
+    if (attackerFaction.treasury < UPGRADE_COSTS.missileStrike) return null;
+    attackerFaction.treasury -= UPGRADE_COSTS.missileStrike;
+    const ownedAir = getOwnedCountries(state, from.ownerId).reduce(
+      (s, id) => s + state.countries[id].airbaseLevel,
+      0
+    );
+    const dmgTroops = Math.min(to.troops - 3, 28 + ownedAir * 8);
+    const dmgArmor = Math.min(to.armor, 4 + Math.floor(ownedAir * 1.5));
+    to.troops = Math.max(3, to.troops - Math.max(8, dmgTroops));
+    to.armor = Math.max(0, to.armor - dmgArmor);
+    to.fortLevel = Math.max(0, to.fortLevel - (to.fortLevel > 0 ? 1 : 0));
+    to.morale = Math.max(35, to.morale - 18);
+    to.underAttackTimer = 4.2;
+    to.captureFlash = 1.0;
+    attackerFaction.score += 65;
+    state.airstrikesUsed += 1;
+
+    const civCas = Math.round(140 + Math.max(8, dmgTroops) * 14 + ownedAir * 35);
+    recordCountryDamageEvent(state, {
+      countryId: toCountryId,
+      activityType: 'missile_strike',
+      summary: `Long-range cruise missile strike from ${COUNTRIES_BY_ID[fromCountryId]?.shortName ?? fromCountryId} hit ${targetName} (-${Math.max(8, dmgTroops)} garrison, ${civCas} civ.)`,
+      civilianCasualties: civCas,
+      militaryLosses: Math.max(8, dmgTroops),
+      structuresDestroyed: 1,
+      cratersDelta: 4,
+      damageDelta: 11.5,
+      timeUnderFireDelta: 18,
+    });
+    pushLog(
+      state,
+      `Missile strike hit ${targetName} (${civCas} civ. casualties).`,
+      'capture'
+    );
+    return true;
+  }
+
+  // Airborne invasion against ANY non-bordering country!
+  if (from.troops < 14) return null;
+  if (attackerFaction.treasury < UPGRADE_COSTS.airborneCost) return null;
+  const dup = state.assaults.find(
+    (a) => a.fromCountryId === fromCountryId && a.toCountryId === toCountryId
+  );
+  if (dup) return null;
+
+  attackerFaction.treasury -= UPGRADE_COSTS.airborneCost;
+  const sentTroops = Math.max(10, Math.floor(from.troops * troopRatio));
+  const sentArmor = Math.floor(from.armor * Math.min(0.6, troopRatio));
+  const sentAir = Math.floor(from.air * 0.75);
+
+  from.troops -= sentTroops;
+  from.armor = Math.max(0, from.armor - sentArmor);
+  from.air = Math.max(0, from.air - Math.floor(sentAir * 0.25));
+
+  const assault: ActiveAssault = {
+    id: `air-${Math.round(state.elapsedSeconds * 1000)}-${fromCountryId}-${toCountryId}`,
+    attackerFactionId: from.ownerId,
+    fromCountryId,
+    toCountryId,
+    troops: sentTroops,
+    maxTroops: sentTroops,
+    armor: sentArmor,
+    air: sentAir,
+    progress: 0,
+    phase: 'marching',
+    clashTimer: 0,
+    isNaval: false,
+    isLongRange: true,
+    operationType: 'airborne',
+    isPlayerInvolved:
+      from.ownerId === state.playerFactionId ||
+      to.ownerId === state.playerFactionId,
+  };
+  state.assaults.push(assault);
+  to.underAttackTimer = Math.max(to.underAttackTimer, 3.5);
+  pushLog(
+    state,
+    `Airborne strike force launched on ${targetName} (${sentTroops} troops).`,
+    'ally'
+  );
+  return assault;
 }
 
 export function getTerrainDefenseBonus(countryId: string): number {
@@ -262,11 +456,15 @@ export function launchAssault(
     phase: 'marching',
     clashTimer: 0,
     isNaval: isMaritimeCrossing(fromCountryId, toCountryId),
+    operationType: isMaritimeCrossing(fromCountryId, toCountryId) ? 'naval' : 'ground',
     isPlayerInvolved,
   };
 
   state.assaults.push(assault);
   to.underAttackTimer = Math.max(to.underAttackTimer, 2.5);
+  if (from.ownerId !== to.ownerId) {
+    setDiplomacyStatus(state, from.ownerId, to.ownerId, 'war');
+  }
 
   if (isPlayerInvolved) {
     const atkName = attackerFaction?.name ?? fromCountryId;
@@ -390,9 +588,22 @@ export function triggerMapAirstrike(
   target.captureFlash = 1.0;
   player.score += 35;
 
+  const civCas = Math.round(65 + strikeDamage * 8 + ownedAirbases * 18);
+  recordCountryDamageEvent(state, {
+    countryId: targetCountryId,
+    activityType: 'airstrike',
+    summary: `Air strike hit ${COUNTRIES_BY_ID[targetCountryId].shortName} infrastructure (-${strikeDamage} troops, ${civCas} civ.)`,
+    civilianCasualties: civCas,
+    militaryLosses: strikeDamage,
+    structuresDestroyed: 1,
+    cratersDelta: 3,
+    damageDelta: 7.5,
+    timeUnderFireDelta: 12,
+  });
+
   pushLog(
     state,
-    `Airstrike hit ${COUNTRIES_BY_ID[targetCountryId].shortName} (-${strikeDamage} garrison).`,
+    `Airstrike hit ${COUNTRIES_BY_ID[targetCountryId].shortName} (-${strikeDamage} garrison, ${civCas} civ.).`,
     'capture'
   );
   return true;
@@ -413,6 +624,10 @@ export function chooseAIAssault(
 
     const targets = getAttackableTargets(state, fromId);
     for (const toId of targets) {
+      const targetOwner = state.countries[toId]?.ownerId;
+      if (targetOwner && areFactionsFriendly(state, faction.id, targetOwner)) {
+        continue;
+      }
       const odds = calculateWinOdds(state, fromId, toId, 0.72);
       const minOdds =
         faction.doctrine === 'blitz'
@@ -483,6 +698,17 @@ export function resolveCountryCapture(
 
   if (newOwnerId === state.playerFactionId) {
     state.battlesWon += 1;
+    recordCountryDamageEvent(state, {
+      countryId,
+      activityType: 'capture',
+      summary: `${newFaction?.name ?? newOwnerId} captured ${COUNTRIES_BY_ID[countryId]?.name ?? countryId}`,
+      civilianCasualties: Math.round(45 + survivingTroops * 1.4),
+      militaryLosses: Math.round(survivingTroops * 0.45),
+      structuresDestroyed: 0,
+      cratersDelta: 1,
+      damageDelta: 6,
+      timeUnderFireDelta: 14,
+    });
     pushLog(
       state,
       `Captured ${COUNTRIES_BY_ID[countryId]?.name ?? countryId}!`,
@@ -524,27 +750,51 @@ export function stepCampaign(
     if (!faction || faction.eliminated) continue;
 
     const econGain =
-      (def.economy * 0.55 + c.factoryLevel * 3.5) * dt;
+      (def.economy * 0.55 + c.factoryLevel * 3.5) * (state.economyMultiplier || 1) * dt;
     faction.treasury += econGain;
 
+    // Strategic resources: Oil (fuel for armor/air), Minerals (upgrades/alliances), Agriculture (rations)
+    const resYield = getCountryResources(def.id);
+    const resMult = state.resourceMultiplier || 1;
+    const oilDrain = (c.armor * 0.032 + c.air * 0.045) * dt;
+    const foodDrain = c.troops * 0.014 * dt;
+    const upkeep = (c.troops * 0.012 + c.armor * 0.055 + c.air * 0.08) * dt;
+    faction.treasury = Math.max(0, faction.treasury - upkeep * 0.25);
+    faction.resources.oil = Math.max(
+      0,
+      Math.min(2500, faction.resources.oil + (resYield.oil * 0.16 + c.factoryLevel * 0.55) * resMult * dt - oilDrain)
+    );
+    faction.resources.minerals = Math.max(
+      0,
+      Math.min(2500, faction.resources.minerals + (resYield.minerals * 0.14 + c.fortLevel * 0.35) * resMult * dt)
+    );
+    faction.resources.agriculture = Math.max(
+      0,
+      Math.min(2500, faction.resources.agriculture + (resYield.agriculture * 0.18 + (c.damagePct > 40 ? -0.4 : 0.35)) * resMult * dt - foodDrain)
+    );
+
+    const hasFood = faction.resources.agriculture > 1;
+    const hasOil = faction.resources.oil > 1;
     const cap = def.baseTroops * 2.1 + 40 + c.fortLevel * 20;
     c.maxTroops = Math.round(cap);
     if (c.troops < cap) {
       c.troops = Math.min(
         cap,
-        c.troops + (def.manpowerRate * 0.42 + c.fortLevel * 0.18) * dt
+        c.troops + (def.manpowerRate * (hasFood ? 0.42 : 0.16) + c.fortLevel * 0.18) * dt
       );
     }
 
     if (c.factoryLevel > 0 || def.baseArmor >= 12) {
-      const armorRate = (0.06 + c.factoryLevel * 0.14) * dt;
+      const armorRate = (0.06 + c.factoryLevel * 0.14) * (hasOil ? 1 : 0.35) * dt;
       c.armor = Math.min(40 + c.factoryLevel * 18, c.armor + armorRate);
     }
     if (c.airbaseLevel > 0) {
-      c.air = Math.min(20 + c.airbaseLevel * 14, c.air + 0.08 * c.airbaseLevel * dt);
+      c.air = Math.min(20 + c.airbaseLevel * 14, c.air + 0.08 * c.airbaseLevel * (hasOil ? 1 : 0.4) * dt);
     }
 
-    c.morale = Math.min(100, c.morale + 1.2 * dt);
+    c.morale = hasFood
+      ? Math.min(100, c.morale + 1.2 * dt)
+      : Math.max(45, c.morale - 0.8 * dt);
     c.underAttackTimer = Math.max(0, c.underAttackTimer - dt);
     c.captureFlash = Math.max(0, c.captureFlash - rawDt * 2.4);
   }
@@ -915,6 +1165,12 @@ export function createTacticalArena(
     flash: 0,
     playerKills: 0,
     enemyKills: 0,
+    operationType: (assault.operationType as OperationMode | undefined) ?? (assault.isNaval ? 'naval' : 'ground'),
+    structuresDestroyedCount: 0,
+    empStrikesUsed: 0,
+    airstrikesUsed: 0,
+    civilianCasualties: 0,
+    damageActivities: [],
     status: 'active',
     finishTimer: 0,
   };
@@ -1092,6 +1348,11 @@ export function callTacticalAirstrike(
 
   arena.commandPoints -= AIRSTRIKE_CP_COST;
   arena.airstrikeCooldown = 10;
+  arena.airstrikesUsed += 1;
+  arena.civilianCasualties += 28;
+  if (arena.damageActivities.length < 10) {
+    arena.damageActivities.push(`Tactical airstrike dropped ordnance (28 civ. est.)`);
+  }
   arena.jets.push({
     id: arena.nextId++,
     side: 'player',
@@ -1154,6 +1415,11 @@ export function callOrbitalEmpStrike(
 
   arena.commandPoints -= EMP_CP_COST;
   arena.empCooldown = 12;
+  arena.empStrikesUsed += 1;
+  arena.civilianCasualties += 12;
+  if (arena.damageActivities.length < 10) {
+    arena.damageActivities.push('Orbital EMP Beam disabled sector power & radar');
+  }
   arena.shake = Math.min(1, arena.shake + 0.72);
   arena.flash = Math.max(arena.flash, 0.52);
   arena.hitstop = Math.max(arena.hitstop, 0.045);
@@ -1186,6 +1452,17 @@ export function callOrbitalEmpStrike(
       if (s.hp <= 0) {
         s.hp = 0;
         s.destroyed = true;
+        arena.structuresDestroyedCount += 1;
+        arena.civilianCasualties += s.kind === 'fuel' ? 54 : s.kind === 'radar' ? 18 : 26;
+        if (arena.damageActivities.length < 10) {
+          arena.damageActivities.push(
+            s.kind === 'radar'
+              ? 'Radar tower fried by Orbital EMP'
+              : s.kind === 'fuel'
+                ? 'Fuel depot overloaded by EMP'
+                : 'Fortified bunker collapsed'
+          );
+        }
         arena.commandPoints = Math.min(arena.maxCommandPoints, arena.commandPoints + 24);
         arena.playerKills += 1;
         pushCallout(arena, s.kind === 'radar' ? 'RADAR FRIED' : 'OVERLOAD', s.x, s.y - 28, '#4ef8ff');
@@ -2249,6 +2526,17 @@ export function stepTacticalArena(
           if (s.hp <= 0) {
             s.hp = 0;
             s.destroyed = true;
+            arena.structuresDestroyedCount += 1;
+            arena.civilianCasualties += s.kind === 'fuel' ? 58 : s.kind === 'bunker' ? 24 : 16;
+            if (arena.damageActivities.length < 10) {
+              arena.damageActivities.push(
+                s.kind === 'fuel'
+                  ? 'Fuel depot detonated (mega chain blast)'
+                  : s.kind === 'radar'
+                    ? 'Military radar installation destroyed'
+                    : 'Concrete bunker breached & leveled'
+              );
+            }
             arena.pendingScars.push({
               x: s.x,
               y: s.y,
@@ -2435,6 +2723,28 @@ export function applyTacticalBattleOutcome(
       );
     }
   }
+
+  const countryName = COUNTRIES_BY_ID[arena.toCountryId]?.name ?? arena.toCountryId;
+  const battleCivs = Math.max(
+    arena.civilianCasualties,
+    Math.round(arena.craters.length * 6 + arena.structuresDestroyedCount * 24 + arena.playerKills * 3)
+  );
+  arena.civilianCasualties = battleCivs;
+  const dmgDelta = Math.min(
+    35,
+    Math.round((arena.craters.length * 0.9 + arena.structuresDestroyedCount * 4.5 + 3.5) * 10) / 10
+  );
+  recordCountryDamageEvent(campaign, {
+    countryId: arena.toCountryId,
+    activityType: 'battle',
+    summary: `Battle in ${countryName} (${arena.status.toUpperCase()} in ${Math.round(arena.elapsed)}s · ${arena.structuresDestroyedCount} structures hit · ${battleCivs} civ.)`,
+    civilianCasualties: battleCivs,
+    militaryLosses: arena.playerKills + arena.enemyKills,
+    structuresDestroyed: arena.structuresDestroyedCount,
+    cratersDelta: arena.craters.length,
+    damageDelta: dmgDelta,
+    timeUnderFireDelta: arena.elapsed,
+  });
 
   if (assaultIndex >= 0) {
     campaign.assaults.splice(assaultIndex, 1);

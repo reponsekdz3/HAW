@@ -3,6 +3,7 @@ import { AFRICA_COUNTRIES, COUNTRIES_BY_ID } from '../game/africaData';
 import {
   calculateWinOdds,
   getAttackableTargets,
+  getLongRangeTargets,
 } from '../game/simulation';
 import { preloadBattleSprites, type SpriteBank } from '../game/spriteLoader';
 import type {
@@ -11,8 +12,15 @@ import type {
   DifficultyLevel,
   SubRegion,
 } from '../game/types';
-import { UPGRADE_COSTS, WEAPON_LOADOUTS, type PlayerWeaponId } from '../game/types';
+import { UPGRADE_COSTS, WEAPON_LOADOUTS, type PlayerWeaponId, type ResourceKind } from '../game/types';
+import {
+  DIPLOMACY_COSTS,
+  getDiplomacyStatus,
+  RESOURCE_BUY_COST,
+  RESOURCE_TRADE_VALUE,
+} from '../game/resourcesAndDiplomacy';
 import { drawRealMLRS } from './battleTextures';
+import { CountryReliefPreview } from './CountryReliefPreview';
 import { FlagBadge } from './FlagBadge';
 
 interface CountryInspectorProps {
@@ -26,9 +34,12 @@ interface CountryInspectorProps {
   onSelectNation: (id: string) => void;
   onStartCampaign: (nationId: string) => void;
   onAttack: (fromId: string, toId: string) => void;
+  onLongRangeOp: (fromId: string, toId: string, mode: 'airborne' | 'missile_strike') => void;
   onUpgrade: (countryId: string, kind: 'fort' | 'factory' | 'airbase' | 'reinforce') => void;
   onAirstrike: (targetCountryId: string) => void;
   onEnterBattle: (assault: ActiveAssault) => void;
+  onTradeResource?: (kind: ResourceKind, mode: 'sell' | 'buy') => void;
+  onDiplomacy?: (targetFactionId: string, action: 'pact' | 'alliance' | 'war' | 'aid') => void;
 }
 
 function WeaponSilhouette({ id, active }: { id: PlayerWeaponId; active: boolean }) {
@@ -134,9 +145,12 @@ export function CountryInspector({
   onSelectNation,
   onStartCampaign,
   onAttack,
+  onLongRangeOp,
   onUpgrade,
   onAirstrike,
   onEnterBattle,
+  onTradeResource,
+  onDiplomacy,
 }: CountryInspectorProps) {
   const [regionFilter, setRegionFilter] = useState<'All' | SubRegion>('All');
   const [search, setSearch] = useState('');
@@ -158,13 +172,13 @@ export function CountryInspector({
     const activeWeapon =
       WEAPON_LOADOUTS.find((w) => w.id === selectedWeapon) ?? WEAPON_LOADOUTS[0];
     return (
-      <aside className="pointer-events-auto war-panel rounded-md w-full max-w-[366px] max-h-[calc(100vh-112px)] flex flex-col overflow-hidden">
+      <aside className="pointer-events-auto war-panel rounded-md w-[calc(100vw-24px)] sm:w-[366px] max-h-[calc(100vh-100px)] flex flex-col overflow-hidden">
         {/* Selected Nation Hero Preview */}
-        <div className="p-3.5 border-b border-[#22f3ff]/20">
-          <div className="flex items-center gap-3 mb-2.5">
-            <FlagBadge flag={activeDef.flag} name={activeDef.name} size="lg" />
+        <div className="p-3.5 border-b border-[#22f3ff]/20 overflow-y-auto war-scroll max-h-[58vh]">
+          <div className="flex items-center gap-3 mb-2">
+            <FlagBadge flag={activeDef.flag} name={activeDef.name} code={activeDef.id} size="lg" />
             <div className="min-w-0">
-              <h2 className="font-display text-xl font-bold leading-tight text-[#eef7ff] truncate">
+              <h2 className="font-display text-lg sm:text-xl font-bold leading-tight text-[#eef7ff] truncate">
                 {activeDef.name}
               </h2>
               <div className="text-xs text-[#8ea9bf]">
@@ -172,6 +186,8 @@ export function CountryInspector({
               </div>
             </div>
           </div>
+
+          <CountryReliefPreview countryId={activeDef.id} />
 
           <div className="grid grid-cols-4 gap-2 text-center py-2 border-y border-[#22f3ff]/15 mb-2.5">
             <div>
@@ -301,7 +317,7 @@ export function CountryInspector({
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <FlagBadge flag={c.flag} name={c.name} size="sm" />
+                  <FlagBadge flag={c.flag} name={c.name} code={c.id} size="sm" />
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-[#efe8d8] truncate">{c.name}</div>
                     <div className="text-[11px] text-[#8f897a] truncate">{c.region}</div>
@@ -328,6 +344,11 @@ export function CountryInspector({
   const isPlayerOwned = cState.ownerId === campaign.playerFactionId;
   const playerTreasury = campaign.factions[campaign.playerFactionId]?.treasury ?? 0;
   const attackableTargets = isPlayerOwned ? getAttackableTargets(campaign, selectedId) : [];
+  const longRangeTargets = isPlayerOwned ? getLongRangeTargets(campaign, selectedId) : [];
+  const primaryPlayerOrigin =
+    campaign.countries[campaign.playerFactionId]?.ownerId === campaign.playerFactionId
+      ? campaign.playerFactionId
+      : Object.values(campaign.countries).find((c) => c.ownerId === campaign.playerFactionId)?.id ?? null;
 
   const activeBattleOnSelected = campaign.assaults.find(
     (a) =>
@@ -349,10 +370,10 @@ export function CountryInspector({
       : null;
 
   return (
-    <aside className="pointer-events-auto war-panel rounded-md w-full max-w-[330px] max-h-[calc(100vh-124px)] flex flex-col overflow-hidden">
-      <div className="p-4 border-b border-[#efe8d8]/12">
-        <div className="flex items-center gap-3 mb-2.5">
-          <FlagBadge flag={def.flag} name={def.name} size="md" />
+    <aside className="pointer-events-auto war-panel rounded-md w-[calc(100vw-24px)] sm:w-[336px] max-h-[calc(100vh-120px)] flex flex-col overflow-hidden">
+      <div className="p-3.5 border-b border-[#efe8d8]/12">
+        <div className="flex items-center gap-3 mb-2">
+          <FlagBadge flag={def.flag} name={def.name} code={def.id} size="md" />
           <div className="min-w-0 flex-1">
             <h2 className="font-display text-lg font-bold text-[#f4eedf] leading-tight truncate">
               {def.name}
@@ -363,6 +384,7 @@ export function CountryInspector({
             </div>
           </div>
         </div>
+        <CountryReliefPreview countryId={def.id} />
 
         <div className="grid grid-cols-4 gap-2 text-center py-2 border-y border-[#efe8d8]/10">
           <div>
@@ -390,6 +412,20 @@ export function CountryInspector({
             </div>
           </div>
         </div>
+
+        {(cState.damagePct > 0 || cState.civilianCasualties > 0) && (
+          <div className="grid grid-cols-3 gap-1.5 pt-2 text-center text-[10px] font-mono-tabular">
+            <div className="rounded bg-[#ff3b5c]/12 px-1.5 py-1 text-[#ff9db0]">
+              DMG {cState.damagePct.toFixed(0)}%
+            </div>
+            <div className="rounded bg-[#ff3b5c]/12 px-1.5 py-1 text-[#ff6b86]">
+              CIV {cState.civilianCasualties.toLocaleString()}
+            </div>
+            <div className="rounded bg-[#22f3ff]/10 px-1.5 py-1 text-[#7df9ff]">
+              {Math.round(cState.timeUnderFireSec)}s
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="war-scroll overflow-y-auto p-3.5 space-y-3">
@@ -458,6 +494,51 @@ export function CountryInspector({
               </div>
             </div>
 
+            {onTradeResource && (
+              <div>
+                <div className="text-[11px] font-condensed tracking-[0.14em] text-[#7df9ff] mb-1.5 uppercase">
+                  Resource Exchange (20 Units)
+                </div>
+                <div className="space-y-1.5">
+                  {(['oil', 'minerals', 'agriculture'] as ResourceKind[]).map((rk) => {
+                    const label = rk === 'oil' ? 'Oil' : rk === 'minerals' ? 'Minerals' : 'Agri';
+                    const stock = Math.floor(
+                      campaign.factions[campaign.playerFactionId]?.resources[rk] ?? 0
+                    );
+                    const sellGain = Math.round(20 * RESOURCE_TRADE_VALUE[rk]);
+                    const buyCost = Math.round(20 * RESOURCE_BUY_COST[rk]);
+                    return (
+                      <div
+                        key={rk}
+                        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#041222] border border-[#22f3ff]/15 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-bold text-[#eaf7ff]">{label}</span>{' '}
+                          <span className="font-mono-tabular text-[#8eb0c9]">({stock})</span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => onTradeResource(rk, 'sell')}
+                            disabled={stock < 20}
+                            className="war-btn-ghost rounded px-2 py-0.5 text-[10px] font-bold text-[#39ff9e]"
+                          >
+                            Sell +${sellGain}
+                          </button>
+                          <button
+                            onClick={() => onTradeResource(rk, 'buy')}
+                            disabled={playerTreasury < buyCost}
+                            className="war-btn-ghost rounded px-2 py-0.5 text-[10px] font-bold text-[#ffd166]"
+                          >
+                            Buy -${buyCost}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div>
               <div className="text-[11px] font-condensed tracking-[0.14em] text-[#b4ab97] mb-1.5 uppercase">
                 Border Targets ({attackableTargets.length})
@@ -478,7 +559,7 @@ export function CountryInspector({
                         className="flex items-center justify-between gap-2 px-2.5 py-2 rounded bg-black/30 border border-[#efe8d8]/10"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <FlagBadge flag={tDef.flag} name={tDef.name} size="sm" />
+                          <FlagBadge flag={tDef.flag} name={tDef.name} code={tDef.id} size="sm" />
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-[#efe8d8] truncate">
                               {tDef.shortName}
@@ -508,10 +589,62 @@ export function CountryInspector({
                 </div>
               )}
             </div>
+            {/* Non-bordering Long-Range Targets (Airborne & Cruise Missile Operations) */}
+            {longRangeTargets.length > 0 && (
+              <div>
+                <div className="text-[11px] font-condensed tracking-[0.14em] text-[#7df9ff] mb-1.5 uppercase">
+                  Long-Range Any-Country ({longRangeTargets.length})
+                </div>
+                <div className="space-y-1.5 max-h-[168px] overflow-y-auto war-scroll pr-0.5">
+                  {longRangeTargets.slice(0, 12).map((tId) => {
+                    const tDef = COUNTRIES_BY_ID[tId];
+                    const tState = campaign.countries[tId];
+                    return (
+                      <div
+                        key={tId}
+                        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#061524]/80 border border-[#22f3ff]/15"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FlagBadge flag={tDef.flag} name={tDef.name} code={tDef.id} size="sm" />
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold text-[#eaf7ff] truncate">
+                              {tDef.shortName}
+                            </div>
+                            <div className="font-mono-tabular text-[10px] text-[#7da3bf]">
+                              {Math.round(tState.troops)} def · {tState.damagePct.toFixed(0)}% dmg
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => onLongRangeOp(selectedId, tId, 'airborne')}
+                            disabled={
+                              cState.troops < 14 || playerTreasury < UPGRADE_COSTS.airborneCost
+                            }
+                            title={`Airborne invasion ($${UPGRADE_COSTS.airborneCost})`}
+                            className="war-btn-danger rounded px-2 py-1 text-[10px] font-bold uppercase whitespace-nowrap"
+                          >
+                            Air
+                          </button>
+                          <button
+                            onClick={() => onLongRangeOp(selectedId, tId, 'missile_strike')}
+                            disabled={playerTreasury < UPGRADE_COSTS.missileStrike}
+                            title={`Cruise missile strike ($${UPGRADE_COSTS.missileStrike})`}
+                            className="war-btn-emp rounded px-2 py-1 text-[10px] font-bold uppercase whitespace-nowrap"
+                          >
+                            MSL
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </>
         )}
 
-        {/* ENEMY COUNTRY ACTIONS */}
+        {/* ENEMY COUNTRY ACTIONS (Any nation can be struck or invaded regardless of border!) */}
         {!isPlayerOwned && (
           <div className="space-y-2">
             <button
@@ -526,10 +659,97 @@ export function CountryInspector({
                 ? `Air Strike Ready in ${campaign.airstrikeCooldown.toFixed(1)}s`
                 : `Order Air Strike ($${UPGRADE_COSTS.airstrike})`}
             </button>
-            <p className="text-xs text-[#9c9684] leading-relaxed">
-              Select one of your bordering territories and click {def.shortName} to launch a
-              ground invasion.
+            {primaryPlayerOrigin && (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => onLongRangeOp(primaryPlayerOrigin, selectedId, 'airborne')}
+                  disabled={
+                    (campaign.countries[primaryPlayerOrigin]?.troops ?? 0) < 14 ||
+                    playerTreasury < UPGRADE_COSTS.airborneCost
+                  }
+                  className="war-btn-danger rounded py-2 px-2 text-[11px] font-bold uppercase"
+                >
+                  Airborne (${UPGRADE_COSTS.airborneCost})
+                </button>
+                <button
+                  onClick={() => onLongRangeOp(primaryPlayerOrigin, selectedId, 'missile_strike')}
+                  disabled={playerTreasury < UPGRADE_COSTS.missileStrike}
+                  className="war-btn-emp rounded py-2 px-2 text-[11px] font-bold uppercase"
+                >
+                  Missile (${UPGRADE_COSTS.missileStrike})
+                </button>
+              </div>
+            )}
+            <p className="text-[11px] text-[#8ea9bf] leading-relaxed">
+              Launch direct airborne invasions or long-range cruise missiles against {def.shortName} from anywhere in Africa—no shared border required.
             </p>
+
+            {/* Diplomacy & Alliance Controls */}
+            {onDiplomacy && owner && !owner.eliminated && (
+              <div className="pt-2 border-t border-[#22f3ff]/15 space-y-2">
+                {(() => {
+                  const status = getDiplomacyStatus(campaign, campaign.playerFactionId, cState.ownerId);
+                  const badgeTone =
+                    status === 'allied'
+                      ? 'bg-[#39ff9e]/18 text-[#7fffc1] border-[#39ff9e]/45'
+                      : status === 'pact'
+                      ? 'bg-[#22f3ff]/18 text-[#80f5ff] border-[#22f3ff]/45'
+                      : status === 'war'
+                      ? 'bg-[#ff3b5c]/18 text-[#ff9db0] border-[#ff3b5c]/45'
+                      : 'bg-white/10 text-[#b8c8d4] border-white/20';
+                  return (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-condensed tracking-[0.14em] uppercase text-[#ffd166]">
+                          Diplomacy · {owner.name}
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${badgeTone}`}>
+                          {status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          onClick={() => onDiplomacy(cState.ownerId, 'pact')}
+                          disabled={status === 'pact' || status === 'allied' || playerTreasury < DIPLOMACY_COSTS.pact}
+                          className="war-btn-ghost rounded py-1.5 px-2 text-[10px] font-bold uppercase"
+                        >
+                          Pact (${DIPLOMACY_COSTS.pact})
+                        </button>
+                        <button
+                          onClick={() => onDiplomacy(cState.ownerId, 'alliance')}
+                          disabled={
+                            status === 'allied' ||
+                            playerTreasury < DIPLOMACY_COSTS.alliance ||
+                            (campaign.factions[campaign.playerFactionId]?.resources.minerals ?? 0) < 15
+                          }
+                          className="war-btn-emp rounded py-1.5 px-2 text-[10px] font-bold uppercase"
+                        >
+                          Ally (${DIPLOMACY_COSTS.alliance}+15M)
+                        </button>
+                        {status === 'allied' ? (
+                          <button
+                            onClick={() => onDiplomacy(cState.ownerId, 'aid')}
+                            disabled={playerTreasury < DIPLOMACY_COSTS.aid}
+                            className="col-span-2 war-btn-neon-gold rounded py-1.5 px-2 text-[10px] font-bold uppercase"
+                          >
+                            Request Allied Aid (${DIPLOMACY_COSTS.aid})
+                          </button>
+                        ) : (
+                          status !== 'war' && (
+                            <button
+                              onClick={() => onDiplomacy(cState.ownerId, 'war')}
+                              className="col-span-2 war-btn-danger rounded py-1.5 px-2 text-[10px] font-bold uppercase"
+                            >
+                              Declare War
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
           </div>
         )}
       </div>

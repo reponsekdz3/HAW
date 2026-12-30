@@ -1,0 +1,227 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCountryCode(code) {
+      return code is string && code.size() >= 2 && code.size() <= 8 && code.matches('^[A-Z]{2,8}$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isValidNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isValidWarRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'campaignId', 'attackerId', 'attackerName',
+          'defenderId', 'defenderName', 'operationType', 'outcome',
+          'weaponUsed', 'timeTakenSec', 'civilianCasualties', 'militaryKills',
+          'enemyLosses', 'playerLosses', 'structuresDestroyed', 'cratersCreated',
+          'damagePct', 'activities', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'campaignId', 'attackerId', 'attackerName',
+          'defenderId', 'defenderName', 'operationType', 'outcome',
+          'weaponUsed', 'timeTakenSec', 'civilianCasualties', 'militaryKills',
+          'enemyLosses', 'playerLosses', 'structuresDestroyed', 'cratersCreated',
+          'damagePct', 'activities', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.campaignId)
+        && isValidCountryCode(data.attackerId)
+        && isValidString(data.attackerName, 1, 80)
+        && isValidCountryCode(data.defenderId)
+        && isValidString(data.defenderName, 1, 80)
+        && data.operationType in ['ground', 'naval', 'airborne', 'missile_strike', 'airstrike']
+        && data.outcome in ['victory', 'defeat', 'strike']
+        && data.weaponUsed in ['jet', 'tank', 'mlrs', 'strategic']
+        && isValidNonNegNumber(data.timeTakenSec, 864000)
+        && isValidNonNegInt(data.civilianCasualties, 10000000)
+        && isValidNonNegInt(data.militaryKills, 1000000)
+        && isValidNonNegInt(data.enemyLosses, 1000000)
+        && isValidNonNegInt(data.playerLosses, 1000000)
+        && isValidNonNegInt(data.structuresDestroyed, 10000)
+        && isValidNonNegInt(data.cratersCreated, 100000)
+        && isValidNonNegNumber(data.damagePct, 100)
+        && data.activities is list
+        && data.activities.size() <= 10
+        && (data.activities.size() == 0 || isValidString(data.activities[0], 1, 160))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCountryDamage(data) {
+      return data.keys().hasAll([
+          'ownerId', 'countryId', 'countryName', 'damagePct',
+          'civilianCasualties', 'militaryLosses', 'structuresDestroyed',
+          'cratersCount', 'timesAttacked', 'timeUnderFireSec',
+          'lastActivity', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'countryId', 'countryName', 'damagePct',
+          'civilianCasualties', 'militaryLosses', 'structuresDestroyed',
+          'cratersCount', 'timesAttacked', 'timeUnderFireSec',
+          'lastActivity', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidCountryCode(data.countryId)
+        && isValidString(data.countryName, 1, 80)
+        && isValidNonNegNumber(data.damagePct, 100)
+        && isValidNonNegInt(data.civilianCasualties, 50000000)
+        && isValidNonNegInt(data.militaryLosses, 5000000)
+        && isValidNonNegInt(data.structuresDestroyed, 50000)
+        && isValidNonNegInt(data.cratersCount, 500000)
+        && isValidNonNegInt(data.timesAttacked, 100000)
+        && isValidNonNegNumber(data.timeUnderFireSec, 8640000)
+        && isValidString(data.lastActivity, 1, 160)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWarLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'campaignId', 'countryId', 'countryName',
+          'activityType', 'summary', 'civilianCasualties',
+          'damageDelta', 'elapsedSec', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'campaignId', 'countryId', 'countryName',
+          'activityType', 'summary', 'civilianCasualties',
+          'damageDelta', 'elapsedSec', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.campaignId)
+        && isValidCountryCode(data.countryId)
+        && isValidString(data.countryName, 1, 80)
+        && data.activityType in ['airstrike', 'missile_strike', 'emp', 'bunker_ko', 'radar_ko', 'fuel_ko', 'artillery', 'capture', 'battle']
+        && isValidString(data.summary, 1, 180)
+        && isValidNonNegInt(data.civilianCasualties, 5000000)
+        && isValidNonNegNumber(data.damageDelta, 100)
+        && isValidNonNegNumber(data.elapsedSec, 8640000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCampaignSummary(data) {
+      return data.keys().hasAll([
+          'ownerId', 'playerNationId', 'playerNationName', 'difficulty',
+          'countriesCaptured', 'totalCivilianCasualties', 'totalMilitaryKills',
+          'totalStructuresDestroyed', 'totalTimeTakenSec', 'totalDamageEvents',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'playerNationId', 'playerNationName', 'difficulty',
+          'countriesCaptured', 'totalCivilianCasualties', 'totalMilitaryKills',
+          'totalStructuresDestroyed', 'totalTimeTakenSec', 'totalDamageEvents',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidCountryCode(data.playerNationId)
+        && isValidString(data.playerNationName, 1, 80)
+        && data.difficulty in ['standard', 'commander', 'brutal']
+        && isValidNonNegInt(data.countriesCaptured, 100)
+        && isValidNonNegInt(data.totalCivilianCasualties, 100000000)
+        && isValidNonNegInt(data.totalMilitaryKills, 10000000)
+        && isValidNonNegInt(data.totalStructuresDestroyed, 100000)
+        && isValidNonNegNumber(data.totalTimeTakenSec, 8640000)
+        && isValidNonNegInt(data.totalDamageEvents, 1000000)
+        && data.status in ['active', 'victory', 'defeat']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /warRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(recordId) && isValidWarRecord(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(recordId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /countryDamage/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(docId) && isValidCountryDamage(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(docId)
+        && isValidCountryDamage(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().countryId == existing().countryId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'damagePct', 'civilianCasualties', 'militaryLosses',
+          'structuresDestroyed', 'cratersCount', 'timesAttacked',
+          'timeUnderFireSec', 'lastActivity', 'updatedAt', 'countryName'
+        ]);
+      allow delete: if isVerified() && isValidId(docId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /warLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(logId) && isValidWarLog(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(logId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /campaignSummaries/{campaignId} {
+      allow get: if isSignedIn() && isValidId(campaignId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(campaignId)
+        && isValidCampaignSummary(incoming())
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(campaignId)
+        && isValidCampaignSummary(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status == 'active'
+        && incoming().ownerId == existing().ownerId
+        && incoming().playerNationId == existing().playerNationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'countriesCaptured', 'totalCivilianCasualties', 'totalMilitaryKills',
+          'totalStructuresDestroyed', 'totalTimeTakenSec', 'totalDamageEvents',
+          'status', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(campaignId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

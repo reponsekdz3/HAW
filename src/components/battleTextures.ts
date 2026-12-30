@@ -124,40 +124,69 @@ export function stampTerrainScar(
     tCtx.fillRect(-1, -w / 2, 2, 4.5);
     tCtx.fillRect(-1, w / 2 - 4.5, 2, 4.5);
   } else if (kind === 'crater' || kind === 'scorch') {
-    // Raised blast dirt lip
+    // 3D sunlit raised earthen blast berm + radial ejecta rays
     if (kind === 'crater') {
-      const lip = tCtx.createRadialGradient(0, 0, radius * 0.55, 0, 0, radius * 1.35);
-      lip.addColorStop(0, 'rgba(92, 68, 44, 0.58)');
-      lip.addColorStop(0.5, 'rgba(54, 38, 24, 0.45)');
-      lip.addColorStop(1, 'rgba(30, 22, 14, 0)');
-      tCtx.fillStyle = lip;
+      const bermShadow = tCtx.createRadialGradient(
+        radius * 0.18,
+        radius * 0.18,
+        radius * 0.45,
+        0,
+        0,
+        radius * 1.48
+      );
+      bermShadow.addColorStop(0, 'rgba(110, 82, 54, 0.7)');
+      bermShadow.addColorStop(0.55, 'rgba(60, 42, 26, 0.56)');
+      bermShadow.addColorStop(1, 'rgba(20, 14, 9, 0)');
+      tCtx.fillStyle = bermShadow;
       tCtx.beginPath();
-      tCtx.arc(0, 0, radius * 1.35, 0, Math.PI * 2);
+      tCtx.arc(0, 0, radius * 1.48, 0, Math.PI * 2);
       tCtx.fill();
+
+      // Sunlit NW rim highlight for realistic ground depth
+      tCtx.strokeStyle = 'rgba(196, 158, 108, 0.38)';
+      tCtx.lineWidth = Math.max(2, radius * 0.14);
+      tCtx.beginPath();
+      tCtx.arc(-radius * 0.08, -radius * 0.08, radius * 0.96, Math.PI * 0.78, Math.PI * 1.72);
+      tCtx.stroke();
     }
 
-    // Radial black soot blast rays
-    tCtx.strokeStyle = 'rgba(18, 12, 8, 0.42)';
-    const rays = kind === 'crater' ? 14 : 8;
+    // Radial black soot blast rays & debris streaks
+    tCtx.strokeStyle = 'rgba(14, 10, 7, 0.54)';
+    const rays = kind === 'crater' ? 18 : 10;
     for (let i = 0; i < rays; i++) {
-      const ang = (i / rays) * Math.PI * 2 + Math.sin(x + i) * 0.28;
-      const len = radius * (0.9 + ((i * 7) % 5) * 0.16);
-      tCtx.lineWidth = kind === 'crater' ? 2.6 : 1.7;
+      const ang = (i / rays) * Math.PI * 2 + Math.sin(x + i) * 0.25;
+      const len = radius * (0.95 + ((i * 7) % 5) * 0.22);
+      tCtx.lineWidth = kind === 'crater' ? 2.8 + (i % 2) * 1.2 : 1.9;
       tCtx.beginPath();
-      tCtx.moveTo(Math.cos(ang) * radius * 0.2, Math.sin(ang) * radius * 0.2);
+      tCtx.moveTo(Math.cos(ang) * radius * 0.16, Math.sin(ang) * radius * 0.16);
       tCtx.lineTo(Math.cos(ang) * len, Math.sin(ang) * len);
       tCtx.stroke();
     }
 
-    // Deep shadowed crater pit bowl
-    const pit = tCtx.createRadialGradient(-radius * 0.15, -radius * 0.15, 2, 0, 0, radius);
-    pit.addColorStop(0, 'rgba(10, 7, 5, 0.9)');
-    pit.addColorStop(0.62, 'rgba(32, 22, 14, 0.72)');
+    // Deep charred crater pit bowl
+    const pit = tCtx.createRadialGradient(-radius * 0.14, -radius * 0.14, 2, 0, 0, radius);
+    pit.addColorStop(0, 'rgba(6, 4, 3, 0.96)');
+    pit.addColorStop(0.58, 'rgba(26, 18, 12, 0.84)');
+    pit.addColorStop(0.82, 'rgba(54, 34, 20, 0.55)');
     pit.addColorStop(1, 'rgba(36, 26, 18, 0)');
     tCtx.fillStyle = pit;
     tCtx.beginPath();
     tCtx.arc(0, 0, radius, 0, Math.PI * 2);
     tCtx.fill();
+
+    // Subtle ember fracture lines inside heavy craters
+    if (kind === 'crater') {
+      tCtx.strokeStyle = 'rgba(255, 118, 36, 0.48)';
+      tCtx.lineWidth = 1.2;
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.55 + Math.sin(y) * 0.4;
+        tCtx.beginPath();
+        tCtx.moveTo(0, 0);
+        tCtx.lineTo(Math.cos(a) * radius * 0.38, Math.sin(a) * radius * 0.38);
+        tCtx.lineTo(Math.cos(a + 0.3) * radius * 0.62, Math.sin(a + 0.3) * radius * 0.62);
+        tCtx.stroke();
+      }
+    }
   } else if (kind === 'rubble') {
     const count = Math.min(18, Math.max(6, Math.round(radius * 0.28)));
     for (let i = 0; i < count; i++) {
@@ -809,113 +838,170 @@ export function drawRealSoldierSquad(
   const crouched = Boolean(u.crouched);
   const role = u.role ?? 'rifle';
   const moving = Math.hypot(u.vx, u.vy) > 10;
+  const isAlly = u.side === 'player';
+  const neonTrim = isAlly ? '#22f3ff' : '#ff3b5c';
 
-  // Staggered 3-soldier tactical fireteam wedge
+  // Staggered 3-soldier tactical fireteam wedge (scaled 1.24x for crisp real-soldier presence!)
   const soldiers = [
-    { ox: 6, oy: 0, lead: true },
-    { ox: -7, oy: -8.5, lead: false },
-    { ox: -7, oy: 8.5, lead: false },
+    { ox: 8.5, oy: 0, lead: true },
+    { ox: -9, oy: -11.5, lead: false },
+    { ox: -9, oy: 11.5, lead: false },
   ];
+
+  ctx.save();
+  ctx.scale(1.18, 1.18);
 
   for (let i = 0; i < soldiers.length; i++) {
     const s = soldiers[i];
-    const legSwing = moving ? Math.sin(phase + i * 2.1) * 3.2 : 0;
+    const legSwing = moving ? Math.sin(phase + i * 2.1) * 4.1 : 0;
+    const bodyBob = moving ? Math.sin(phase * 2 + i) * 0.45 : 0;
 
     ctx.save();
-    ctx.translate(s.ox, s.oy);
+    ctx.translate(s.ox, s.oy + bodyBob);
 
-    // Individual shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    // Subtle grounded contact shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
     ctx.beginPath();
-    ctx.ellipse(1.5, 3, crouched ? 6.5 : 5.5, crouched ? 4.2 : 3.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(2, 3.6, crouched ? 7.4 : 6.4, crouched ? 4.8 : 4.2, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Animated boots/legs striding underneath
+    // Animated tactical boots/legs striding underneath
     if (!crouched) {
-      ctx.fillStyle = '#1a1c19';
+      ctx.fillStyle = '#181a18';
       ctx.beginPath();
-      ctx.ellipse(legSwing, -2.6, 2.4, 1.4, 0, 0, Math.PI * 2);
-      ctx.ellipse(-legSwing, 2.6, 2.4, 1.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(legSwing, -3.1, 2.9, 1.55, 0, 0, Math.PI * 2);
+      ctx.ellipse(-legSwing, 3.1, 2.9, 1.55, 0, 0, Math.PI * 2);
       ctx.fill();
+      // Knee pad trim
+      ctx.fillStyle = '#3c433e';
+      ctx.fillRect(legSwing + 0.5, -3.6, 1.4, 1.1);
+      ctx.fillRect(-legSwing + 0.5, 2.5, 1.4, 1.1);
     }
 
-    // Tactical backpack behind shoulders
-    ctx.fillStyle = '#383b2e';
-    ctx.fillRect(-6.8, -3.3, 3.6, 6.6);
+    // Tactical rucksack + radio whip antenna on squad leader
+    ctx.fillStyle = '#30362e';
+    ctx.strokeStyle = '#0d100e';
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(-7.8, -3.9, 4.2, 7.8);
+    ctx.strokeRect(-7.8, -3.9, 4.2, 7.8);
+    if (s.lead) {
+      ctx.strokeStyle = neonTrim;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-6.2, -2.5);
+      ctx.lineTo(-10.5, -4.8 + Math.sin(phase) * 0.9);
+      ctx.stroke();
+    }
 
-    // Shoulders & plate-carrier vest
+    // Articulated shoulders, arms & plate-carrier vest
     ctx.fillStyle = flash ? '#fff6dc' : baseColor;
-    ctx.strokeStyle = '#0e1210';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#0b100e';
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.ellipse(0, 0, crouched ? 4.8 : 4.2, crouched ? 6.2 : 5.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, crouched ? 5.2 : 4.5, crouched ? 6.9 : 6.4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Arms & role-specific weapon silhouette
+    // Shoulder pads & chest armor rig
+    ctx.fillStyle = isAlly ? '#283e3c' : '#3d2424';
+    ctx.fillRect(-2.1, -4.6, 3.4, 9.2);
+    // Arms gripping forward weapon
+    ctx.strokeStyle = flash ? '#fff' : baseColor;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0.8, 4.8);
+    ctx.lineTo(5.8, 2.6);
+    ctx.moveTo(0.5, -4.2);
+    ctx.lineTo(4.2, 0.9);
+    ctx.stroke();
+
+    // Role-specific detailed weapon silhouette
     if (role === 'at' && s.lead) {
-      // Shoulder-fired AT/RPG rocket launcher tube!
-      ctx.fillStyle = '#3c3e32';
-      ctx.fillRect(-7, 2.5, 19, 3.2);
-      ctx.fillStyle = '#e06035'; // warhead tip
+      // Shoulder-fired RPG-7 launcher + glowing warhead
+      ctx.fillStyle = '#3a3f34';
+      ctx.fillRect(-8.5, 2.3, 21.5, 3.3);
+      ctx.fillStyle = '#222620';
+      ctx.fillRect(-10.5, 1.8, 3.2, 4.3); // exhaust bell
+      ctx.fillStyle = '#ff5722';
       ctx.beginPath();
-      ctx.moveTo(15, 4.1);
-      ctx.lineTo(11, 1.5);
-      ctx.lineTo(11, 6.7);
+      ctx.moveTo(16.8, 3.9);
+      ctx.lineTo(12, 1.0);
+      ctx.lineTo(12, 6.8);
       ctx.closePath();
       ctx.fill();
     } else if (role === 'mg' && s.lead) {
-      // Heavy squad automatic bipod MG
-      ctx.strokeStyle = '#1e211e';
-      ctx.lineWidth = 2.6;
+      // Heavy SAW/PKM bipod MG w/ ammo drum
+      ctx.fillStyle = '#222625';
+      ctx.fillRect(1.5, 3.2, 3.8, 2.8);
+      ctx.strokeStyle = '#181c1a';
+      ctx.lineWidth = 2.9;
       ctx.beginPath();
-      ctx.moveTo(-1, 2.2);
-      ctx.lineTo(14.5, 2.2);
+      ctx.moveTo(-2, 2.2);
+      ctx.lineTo(16.2, 2.2);
       ctx.stroke();
-      ctx.strokeStyle = '#6f736d';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#8b999a';
+      ctx.lineWidth = 1.0;
       ctx.beginPath();
-      ctx.moveTo(11, 2.2);
-      ctx.lineTo(13, 5);
-      ctx.moveTo(11, 2.2);
-      ctx.lineTo(13, -0.5);
+      ctx.moveTo(12.2, 2.2);
+      ctx.lineTo(14.6, 5.2);
+      ctx.moveTo(12.2, 2.2);
+      ctx.lineTo(14.6, -0.8);
       ctx.stroke();
     } else {
-      // Assault rifle raised toward enemy
-      ctx.strokeStyle = '#1b1e1b';
-      ctx.lineWidth = 2;
+      // Modern assault rifle w/ optic & magazine
+      ctx.strokeStyle = '#161b18';
+      ctx.lineWidth = 2.3;
       ctx.beginPath();
-      ctx.moveTo(-1, 2.1);
-      ctx.lineTo(11.5, 1.8);
+      ctx.moveTo(-1.5, 2.2);
+      ctx.lineTo(13.2, 1.9);
       ctx.stroke();
+      ctx.fillStyle = '#3a4649';
+      ctx.fillRect(3.2, 1.1, 3.2, 1.4); // holographic sight
     }
 
-    // Combat Kevlar helmet + sunlit rim
-    ctx.fillStyle = flash ? '#ffffff' : u.side === 'player' ? '#495a45' : '#4a3d38';
-    ctx.strokeStyle = '#0d100e';
-    ctx.lineWidth = 1.2;
+    // Combat Kevlar helmet + visor/NVG faction glint
+    ctx.fillStyle = flash ? '#ffffff' : isAlly ? '#394f47' : '#4a3232';
+    ctx.strokeStyle = '#090e0c';
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.arc(0.5, 0, 3.8, 0, Math.PI * 2);
+    ctx.arc(0.4, 0, 4.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,248,225,0.28)';
+    // Glowing tactical visor / NVG strip across helmet front
+    ctx.strokeStyle = neonTrim;
+    ctx.lineWidth = 1.35;
     ctx.beginPath();
-    ctx.arc(1.5, -1, 1.4, 0, Math.PI * 2);
+    ctx.arc(1.1, 0, 3.2, -0.68, 0.68);
+    ctx.stroke();
+    // Sunlit top helmet specular glint
+    ctx.fillStyle = 'rgba(255,250,232,0.34)';
+    ctx.beginPath();
+    ctx.arc(1.4, -1.3, 1.35, 0, Math.PI * 2);
     ctx.fill();
 
-    // Rifle / MG muzzle flash burst
-    if ((u.muzzleFlash ?? 0) > 0.3 && (s.lead || i === 1)) {
+    // Directional muzzle flash flame cone!
+    if ((u.muzzleFlash ?? 0) > 0.25 && (s.lead || i === 1)) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = role === 'at' ? '#ff9933' : '#ffea99';
+      const tipX = role === 'at' ? 17 : role === 'mg' ? 17 : 13.8;
+      const coneLen = role === 'at' ? 16 : role === 'mg' ? 13 : 9.5;
+      const mg = ctx.createRadialGradient(tipX, 2, 0.5, tipX + coneLen * 0.4, 2, coneLen);
+      mg.addColorStop(0, '#ffffff');
+      mg.addColorStop(0.35, role === 'at' ? '#ff8f2e' : '#ffe38a');
+      mg.addColorStop(1, 'rgba(255, 110, 20, 0)');
+      ctx.fillStyle = mg;
       ctx.beginPath();
-      ctx.arc(role === 'mg' ? 16 : 13, 2, role === 'at' ? 6.5 : 4.2, 0, Math.PI * 2);
+      ctx.moveTo(tipX - 1, 2);
+      ctx.lineTo(tipX + coneLen, -3.2);
+      ctx.lineTo(tipX + coneLen, 7.2);
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
 
     ctx.restore();
   }
+  ctx.restore();
 }
 
 export function drawStructure(

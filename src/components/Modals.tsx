@@ -52,12 +52,14 @@ interface GameOverModalProps {
   snapshot: EndRunSnapshot;
   onPlayAgain: () => void;
   onSelectNation: () => void;
+  onOpenArchive?: () => void;
 }
 
 export function GameOverModal({
   snapshot,
   onPlayAgain,
   onSelectNation,
+  onOpenArchive,
 }: GameOverModalProps) {
   const isWin = snapshot.outcome === 'victory';
   const def = COUNTRIES_BY_ID[snapshot.playerNationId];
@@ -72,7 +74,7 @@ export function GameOverModal({
       <div className="war-panel rounded-md w-full max-w-[440px] p-7 text-center">
         {def && (
           <div className="flex justify-center mb-3">
-            <FlagBadge flag={def.flag} name={def.name} size="lg" />
+            <FlagBadge flag={def.flag} name={def.name} code={def.id} size="lg" />
           </div>
         )}
         <h2
@@ -128,6 +130,14 @@ export function GameOverModal({
             Change Nation
           </button>
         </div>
+        {onOpenArchive && (
+          <button
+            onClick={onOpenArchive}
+            className="war-btn-emp w-full mt-2.5 py-2 rounded text-xs font-bold uppercase tracking-wider"
+          >
+            Open War Damage Archive
+          </button>
+        )}
       </div>
     </div>
   );

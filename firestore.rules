@@ -1,0 +1,385 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Super Admin strictly bound to verified Google OAuth login with reponsekdz01@gmail.com
+    function isSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'reponsekdz01@gmail.com'
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCountryCode(code) {
+      return code is string && code.size() >= 2 && code.size() <= 8 && code.matches('^[A-Z]{2,8}$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isValidNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isValidWarRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'campaignId', 'attackerId', 'attackerName',
+          'defenderId', 'defenderName', 'operationType', 'outcome',
+          'weaponUsed', 'timeTakenSec', 'civilianCasualties', 'militaryKills',
+          'enemyLosses', 'playerLosses', 'structuresDestroyed', 'cratersCreated',
+          'damagePct', 'activities', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'campaignId', 'attackerId', 'attackerName',
+          'defenderId', 'defenderName', 'operationType', 'outcome',
+          'weaponUsed', 'timeTakenSec', 'civilianCasualties', 'militaryKills',
+          'enemyLosses', 'playerLosses', 'structuresDestroyed', 'cratersCreated',
+          'damagePct', 'activities', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.campaignId)
+        && isValidCountryCode(data.attackerId)
+        && isValidString(data.attackerName, 1, 80)
+        && isValidCountryCode(data.defenderId)
+        && isValidString(data.defenderName, 1, 80)
+        && data.operationType in ['ground', 'naval', 'airborne', 'missile_strike', 'airstrike']
+        && data.outcome in ['victory', 'defeat', 'strike']
+        && data.weaponUsed in ['jet', 'tank', 'mlrs', 'strategic']
+        && isValidNonNegNumber(data.timeTakenSec, 864000)
+        && isValidNonNegInt(data.civilianCasualties, 10000000)
+        && isValidNonNegInt(data.militaryKills, 1000000)
+        && isValidNonNegInt(data.enemyLosses, 1000000)
+        && isValidNonNegInt(data.playerLosses, 1000000)
+        && isValidNonNegInt(data.structuresDestroyed, 10000)
+        && isValidNonNegInt(data.cratersCreated, 100000)
+        && isValidNonNegNumber(data.damagePct, 100)
+        && data.activities is list
+        && data.activities.size() <= 10
+        && (data.activities.size() == 0 || isValidString(data.activities[0], 1, 160))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCountryDamage(data) {
+      return data.keys().hasAll([
+          'ownerId', 'countryId', 'countryName', 'damagePct',
+          'civilianCasualties', 'militaryLosses', 'structuresDestroyed',
+          'cratersCount', 'timesAttacked', 'timeUnderFireSec',
+          'lastActivity', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'countryId', 'countryName', 'damagePct',
+          'civilianCasualties', 'militaryLosses', 'structuresDestroyed',
+          'cratersCount', 'timesAttacked', 'timeUnderFireSec',
+          'lastActivity', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidCountryCode(data.countryId)
+        && isValidString(data.countryName, 1, 80)
+        && isValidNonNegNumber(data.damagePct, 100)
+        && isValidNonNegInt(data.civilianCasualties, 50000000)
+        && isValidNonNegInt(data.militaryLosses, 5000000)
+        && isValidNonNegInt(data.structuresDestroyed, 50000)
+        && isValidNonNegInt(data.cratersCount, 500000)
+        && isValidNonNegInt(data.timesAttacked, 100000)
+        && isValidNonNegNumber(data.timeUnderFireSec, 8640000)
+        && isValidString(data.lastActivity, 1, 160)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWarLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'campaignId', 'countryId', 'countryName',
+          'activityType', 'summary', 'civilianCasualties',
+          'damageDelta', 'elapsedSec', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'campaignId', 'countryId', 'countryName',
+          'activityType', 'summary', 'civilianCasualties',
+          'damageDelta', 'elapsedSec', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.campaignId)
+        && isValidCountryCode(data.countryId)
+        && isValidString(data.countryName, 1, 80)
+        && data.activityType in ['airstrike', 'missile_strike', 'emp', 'bunker_ko', 'radar_ko', 'fuel_ko', 'artillery', 'capture', 'battle']
+        && isValidString(data.summary, 1, 180)
+        && isValidNonNegInt(data.civilianCasualties, 5000000)
+        && isValidNonNegNumber(data.damageDelta, 100)
+        && isValidNonNegNumber(data.elapsedSec, 8640000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCampaignSummary(data) {
+      return data.keys().hasAll([
+          'ownerId', 'playerNationId', 'playerNationName', 'difficulty',
+          'countriesCaptured', 'totalCivilianCasualties', 'totalMilitaryKills',
+          'totalStructuresDestroyed', 'totalTimeTakenSec', 'totalDamageEvents',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'playerNationId', 'playerNationName', 'difficulty',
+          'countriesCaptured', 'totalCivilianCasualties', 'totalMilitaryKills',
+          'totalStructuresDestroyed', 'totalTimeTakenSec', 'totalDamageEvents',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidCountryCode(data.playerNationId)
+        && isValidString(data.playerNationName, 1, 80)
+        && data.difficulty in ['standard', 'commander', 'brutal']
+        && isValidNonNegInt(data.countriesCaptured, 100)
+        && isValidNonNegInt(data.totalCivilianCasualties, 100000000)
+        && isValidNonNegInt(data.totalMilitaryKills, 10000000)
+        && isValidNonNegInt(data.totalStructuresDestroyed, 100000)
+        && isValidNonNegNumber(data.totalTimeTakenSec, 8640000)
+        && isValidNonNegInt(data.totalDamageEvents, 1000000)
+        && data.status in ['active', 'victory', 'defeat']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'callsign', 'countryOrigin',
+          'city', 'bio', 'preferredWeapon', 'role', 'authProvider',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'callsign', 'countryOrigin',
+          'city', 'bio', 'preferredWeapon', 'role', 'authProvider',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidString(data.email, 3, 120)
+        && isValidString(data.fullName, 1, 80)
+        && isValidString(data.callsign, 1, 40)
+        && isValidString(data.countryOrigin, 1, 80)
+        && isValidString(data.city, 0, 80)
+        && isValidString(data.bio, 0, 320)
+        && data.preferredWeapon in ['jet', 'tank', 'mlrs']
+        && data.role in ['commander', 'super_admin']
+        && data.authProvider in ['google.com', 'password']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedbackPost(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'authorCallsign', 'authorCountry',
+          'category', 'title', 'message', 'status', 'adminReply',
+          'upvotes', 'upvotedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorCallsign', 'authorCountry',
+          'category', 'title', 'message', 'status', 'adminReply',
+          'upvotes', 'upvotedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 1, 80)
+        && isValidString(data.authorCallsign, 1, 40)
+        && isValidString(data.authorCountry, 1, 80)
+        && data.category in ['feature', 'bug', 'balance', 'strategy', 'praise']
+        && isValidString(data.title, 3, 100)
+        && isValidString(data.message, 5, 800)
+        && data.status in ['open', 'planned', 'shipped', 'archived']
+        && isValidString(data.adminReply, 0, 400)
+        && isValidNonNegInt(data.upvotes, 1000000)
+        && data.upvotedBy is list
+        && data.upvotedBy.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll([
+          'bannerText', 'bannerTone', 'bannerEnabled', 'economyMultiplier',
+          'resourceMultiplier', 'featuredNationId', 'maintenanceNote',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bannerText', 'bannerTone', 'bannerEnabled', 'economyMultiplier',
+          'resourceMultiplier', 'featuredNationId', 'maintenanceNote',
+          'updatedBy', 'updatedAt'
+        ])
+        && isValidString(data.bannerText, 0, 220)
+        && data.bannerTone in ['info', 'warning', 'alert', 'event']
+        && data.bannerEnabled is bool
+        && (data.economyMultiplier is int || data.economyMultiplier is float)
+        && data.economyMultiplier >= 0.5 && data.economyMultiplier <= 3.0
+        && (data.resourceMultiplier is int || data.resourceMultiplier is float)
+        && data.resourceMultiplier >= 0.5 && data.resourceMultiplier <= 3.0
+        && isValidCountryCode(data.featuredNationId)
+        && isValidString(data.maintenanceNote, 0, 220)
+        && isValidString(data.updatedBy, 1, 120)
+        && data.updatedAt is timestamp;
+    }
+
+    match /warRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isSuperAdmin());
+      allow create: if isSignedIn() && isValidId(recordId) && isValidWarRecord(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    match /countryDamage/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isSuperAdmin());
+      allow create: if isSignedIn() && isValidId(docId) && isValidCountryDamage(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(docId)
+        && isValidCountryDamage(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().countryId == existing().countryId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'damagePct', 'civilianCasualties', 'militaryLosses',
+          'structuresDestroyed', 'cratersCount', 'timesAttacked',
+          'timeUnderFireSec', 'lastActivity', 'updatedAt', 'countryName'
+        ]);
+      allow delete: if isSignedIn() && isValidId(docId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    match /warLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isSuperAdmin());
+      allow create: if isSignedIn() && isValidId(logId) && isValidWarLog(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(logId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    match /campaignSummaries/{campaignId} {
+      allow get: if isSignedIn() && isValidId(campaignId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isSuperAdmin());
+      allow create: if isSignedIn()
+        && isValidId(campaignId)
+        && isValidCampaignSummary(incoming())
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(campaignId)
+        && isValidCampaignSummary(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status == 'active'
+        && incoming().ownerId == existing().ownerId
+        && incoming().playerNationId == existing().playerNationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'countriesCaptured', 'totalCivilianCasualties', 'totalMilitaryKills',
+          'totalStructuresDestroyed', 'totalTimeTakenSec', 'totalDamageEvents',
+          'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(campaignId) && (existing().ownerId == request.auth.uid || isSuperAdmin());
+    }
+
+    // Commander Profiles (Email/Password + Google OAuth)
+    // Role escalation strictly prevented: only verified Google login with reponsekdz01@gmail.com may hold super_admin
+    match /userProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && (incoming().role == 'commander' || isSuperAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && (request.auth.uid == userId || isSuperAdmin())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().role == existing().role || isSuperAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'callsign', 'countryOrigin', 'city', 'bio',
+          'preferredWeapon', 'role', 'authProvider', 'updatedAt'
+        ]);
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    // Community Feedback & Idea Sharing
+    match /feedbackPosts/{postId} {
+      allow get: if true;
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(postId)
+        && isValidFeedbackPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().adminReply == ''
+        && incoming().upvotes == 0
+        && incoming().upvotedBy.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(postId)
+        && isValidFeedbackPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            existing().authorId == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().adminReply == existing().adminReply
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'category', 'updatedAt'])
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvotedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(postId) && (existing().authorId == request.auth.uid || isSuperAdmin());
+    }
+
+    // Global App Configuration & Super Admin Broadcast Banner
+    match /appConfig/{configId} {
+      allow get: if true;
+      allow list: if true;
+      allow create: if isSuperAdmin() && isValidId(configId) && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(configId) && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(configId);
+    }
+  }
+}

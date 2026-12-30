@@ -19,8 +19,10 @@ import {
   createInitialCampaign,
   createTacticalArena,
   deployPlayerTacticalUnit,
+  getLongRangeTargets,
   getOwnedCountries,
   launchAssault,
+  launchLongRangeOperation,
   purchaseUpgrade,
   resolveCountryCapture,
   stepCampaign,
@@ -28,6 +30,16 @@ import {
   switchHeroWeapon,
   triggerMapAirstrike,
 } from './simulation';
+import {
+  areFactionsFriendly,
+  buyResourceWithBudget,
+  computeFactionNetRates,
+  getCountryRelief,
+  getCountryResources,
+  getDiplomacyStatus,
+  proposeDiplomacyAction,
+  tradeResourceForBudget,
+} from './resourcesAndDiplomacy';
 
 test('all African country IDs and ISO codes are unique and neighbors are symmetric', () => {
   const ids = new Set<string>();
@@ -451,3 +463,115 @@ test('HAW countermeasures (shield/flares) deflect enemy projectiles and Orbital 
   assert.equal(callOrbitalEmpStrike(arena, targetX, targetY), false, 'cooldown blocks repeat EMP');
 });
 
+test('long-range non-bordering attacks (missile strike & airborne invasion) and country damage/civilian tracking', () => {
+  const state = createInitialCampaign('NGA', 'standard');
+  state.factions.NGA.treasury = 1000;
+  state.countries.NGA.troops = 120;
+
+  // Egypt does NOT share a border with Nigeria
+  const longRange = getLongRangeTargets(state, 'NGA');
+  assert.ok(longRange.includes('EGY'), 'EGY should be available as a long-range target from NGA');
+  assert.equal(longRange.includes('BEN'), false, 'bordering BEN should not appear in long-range list');
+
+  // Direct border assault stays blocked
+  assert.equal(launchAssault(state, 'NGA', 'EGY', 0.6), null);
+
+  // Missile strike against non-bordering Egypt
+  const egyTroopsBefore = state.countries.EGY.troops;
+  const struck = launchLongRangeOperation(state, 'NGA', 'EGY', 'missile_strike');
+  assert.equal(struck, true, 'missile strike hits non-bordering country');
+  assert.ok(state.countries.EGY.troops < egyTroopsBefore);
+  assert.ok(state.countries.EGY.damagePct > 0);
+  assert.ok(state.countries.EGY.civilianCasualties > 0);
+  assert.ok(state.countries.EGY.cratersCount >= 4);
+  assert.ok(state.countries.EGY.timeUnderFireSec > 0);
+  assert.ok(state.totalCivilianCasualties > 0);
+  assert.ok(state.damageFeed.some((e) => e.countryId === 'EGY' && e.activityType === 'missile_strike'));
+
+  // Airborne invasion against non-bordering South Africa
+  assert.ok(longRange.includes('ZAF'));
+  const airborne = launchLongRangeOperation(state, 'NGA', 'ZAF', 'airborne', 0.5);
+  assert.ok(airborne && typeof airborne === 'object', 'airborne invasion creates ActiveAssault');
+  assert.equal(airborne.isLongRange, true);
+  assert.equal(airborne.operationType, 'airborne');
+  assert.equal(airborne.toCountryId, 'ZAF');
+
+  // Airstrike also records civilian casualties and damage feed
+  state.airstrikeCooldown = 0;
+  const lbyDmgBefore = state.countries.LBY.damagePct;
+  assert.equal(triggerMapAirstrike(state, 'LBY'), true);
+  assert.ok(state.countries.LBY.damagePct > lbyDmgBefore);
+  assert.ok(state.countries.LBY.civilianCasualties > 0);
+
+  // Tactical battle resolution aggregates damage, structures, craters, and time into target country
+  const arena = createTacticalArena(state, airborne, 'tank');
+  arena.elapsed = 42;
+  arena.civilianCasualties = 120;
+  arena.structuresDestroyedCount = 2;
+  arena.craters.push({ x: 300, y: 300, radius: 30, alpha: 1, heat: 0.8 });
+  arena.enemyBaseHp = 0;
+  stepTacticalArena(arena, 0.05);
+  assert.equal(arena.status, 'victory');
+
+  applyTacticalBattleOutcome(state, arena);
+  assert.equal(state.countries.ZAF.ownerId, 'NGA');
+  assert.ok(state.countries.ZAF.damagePct > 0);
+  assert.ok(state.countries.ZAF.civilianCasualties >= 120);
+  assert.ok(state.countries.ZAF.structuresDestroyed >= 2);
+  assert.ok(state.countries.ZAF.timeUnderFireSec >= 40);
+});
+
+test('strategic resources (oil, minerals, agriculture), market trading, diplomacy treaties, and real relief profiles', () => {
+  const state = createInitialCampaign('NGA', 'standard');
+  state.factions.NGA.treasury = 600;
+  state.factions.NGA.resources = { oil: 100, minerals: 60, agriculture: 100 };
+
+  // Real regional endowments
+  assert.ok(getCountryResources('NGA').oil > getCountryResources('ETH').oil);
+  assert.ok(getCountryResources('ZAF').minerals > getCountryResources('LBY').minerals);
+  assert.ok(getCountryResources('ETH').agriculture > getCountryResources('LBY').agriculture);
+
+  // Real topographic relief profiles
+  const tzaRelief = getCountryRelief('TZA');
+  assert.equal(tzaRelief.peakName, 'Mt. Kilimanjaro');
+  assert.ok(tzaRelief.elevationM > 5800);
+
+  // Market sell & buy
+  const budgetBefore = state.factions.NGA.treasury;
+  assert.equal(tradeResourceForBudget(state, 'NGA', 'oil', 20), true);
+  assert.equal(state.factions.NGA.resources.oil, 80);
+  assert.ok(state.factions.NGA.treasury > budgetBefore);
+
+  assert.equal(buyResourceWithBudget(state, 'NGA', 'minerals', 20), true);
+  assert.equal(state.factions.NGA.resources.minerals, 80);
+
+  // Net rates reflect live resource calculation
+  const rates = computeFactionNetRates(state, 'NGA', 1, 1);
+  assert.ok(Number.isFinite(rates.budget) && Number.isFinite(rates.oil));
+
+  // Diplomacy: Non-Aggression Pact -> Alliance -> Allied Aid
+  const pact = proposeDiplomacyAction(state, 'BEN', 'pact');
+  assert.equal(pact.ok, true);
+  assert.equal(getDiplomacyStatus(state, 'NGA', 'BEN'), 'pact');
+  assert.equal(areFactionsFriendly(state, 'BEN', 'NGA'), true);
+
+  const ally = proposeDiplomacyAction(state, 'BEN', 'alliance');
+  assert.equal(ally.ok, true);
+  assert.equal(getDiplomacyStatus(state, 'NGA', 'BEN'), 'allied');
+
+  const troopsBefore = state.countries.NGA.troops;
+  const aid = proposeDiplomacyAction(state, 'BEN', 'aid');
+  assert.equal(aid.ok, true);
+  assert.ok(state.countries.NGA.troops > troopsBefore);
+
+  // Declaring war dissolves treaty
+  const war = proposeDiplomacyAction(state, 'BEN', 'war');
+  assert.equal(war.ok, true);
+  assert.equal(getDiplomacyStatus(state, 'NGA', 'BEN'), 'war');
+  assert.equal(areFactionsFriendly(state, 'BEN', 'NGA'), false);
+
+  // Simulation step updates resource stockpiles
+  const oilBeforeStep = state.factions.NGA.resources.oil;
+  stepCampaign(state, 0.05);
+  assert.notEqual(state.factions.NGA.resources.oil, oilBeforeStep);
+});

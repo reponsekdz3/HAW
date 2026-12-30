@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "WarRecord": {
+      "title": "WarRecord",
+      "description": "Completed battle or long-range military strike outcome with casualties, land damage, duration, and damaged activities.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attackerId": { "type": "string", "minLength": 2, "maxLength": 8, "pattern": "^[A-Z]{2,8}$" },
+        "attackerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "defenderId": { "type": "string", "minLength": 2, "maxLength": 8, "pattern": "^[A-Z]{2,8}$" },
+        "defenderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "operationType": { "type": "string", "enum": ["ground", "naval", "airborne", "missile_strike", "airstrike"] },
+        "outcome": { "type": "string", "enum": ["victory", "defeat", "strike"] },
+        "weaponUsed": { "type": "string", "enum": ["jet", "tank", "mlrs", "strategic"] },
+        "timeTakenSec": { "type": "number" },
+        "civilianCasualties": { "type": "integer" },
+        "militaryKills": { "type": "integer" },
+        "enemyLosses": { "type": "integer" },
+        "playerLosses": { "type": "integer" },
+        "structuresDestroyed": { "type": "integer" },
+        "cratersCreated": { "type": "integer" },
+        "damagePct": { "type": "number" },
+        "activities": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "campaignId", "attackerId", "attackerName", "defenderId", "defenderName",
+        "operationType", "outcome", "weaponUsed", "timeTakenSec", "civilianCasualties",
+        "militaryKills", "enemyLosses", "playerLosses", "structuresDestroyed",
+        "cratersCreated", "damagePct", "activities", "createdAt"
+      ]
+    },
+    "CountryDamage": {
+      "title": "CountryDamage",
+      "description": "Cumulative war damage, civilian casualties, and combat time recorded for a specific African country under a player account.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "countryId": { "type": "string", "minLength": 2, "maxLength": 8, "pattern": "^[A-Z]{2,8}$" },
+        "countryName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "damagePct": { "type": "number" },
+        "civilianCasualties": { "type": "integer" },
+        "militaryLosses": { "type": "integer" },
+        "structuresDestroyed": { "type": "integer" },
+        "cratersCount": { "type": "integer" },
+        "timesAttacked": { "type": "integer" },
+        "timeUnderFireSec": { "type": "number" },
+        "lastActivity": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "countryId", "countryName", "damagePct", "civilianCasualties",
+        "militaryLosses", "structuresDestroyed", "cratersCount", "timesAttacked",
+        "timeUnderFireSec", "lastActivity", "updatedAt"
+      ]
+    },
+    "WarLog": {
+      "title": "WarLog",
+      "description": "Chronological record of a specific damaged activity inside an African country.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "countryId": { "type": "string", "minLength": 2, "maxLength": 8, "pattern": "^[A-Z]{2,8}$" },
+        "countryName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "activityType": { "type": "string", "enum": ["airstrike", "missile_strike", "emp", "bunker_ko", "radar_ko", "fuel_ko", "artillery", "capture", "battle"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "civilianCasualties": { "type": "integer" },
+        "damageDelta": { "type": "number" },
+        "elapsedSec": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "campaignId", "countryId", "countryName", "activityType",
+        "summary", "civilianCasualties", "damageDelta", "elapsedSec", "createdAt"
+      ]
+    },
+    "CampaignSummary": {
+      "title": "CampaignSummary",
+      "description": "High-level campaign summary tracking total casualties, damaged activities, countries captured, and elapsed war time.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerNationId": { "type": "string", "minLength": 2, "maxLength": 8, "pattern": "^[A-Z]{2,8}$" },
+        "playerNationName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "difficulty": { "type": "string", "enum": ["standard", "commander", "brutal"] },
+        "countriesCaptured": { "type": "integer" },
+        "totalCivilianCasualties": { "type": "integer" },
+        "totalMilitaryKills": { "type": "integer" },
+        "totalStructuresDestroyed": { "type": "integer" },
+        "totalTimeTakenSec": { "type": "number" },
+        "totalDamageEvents": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "victory", "defeat"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "playerNationId", "playerNationName", "difficulty",
+        "countriesCaptured", "totalCivilianCasualties", "totalMilitaryKills",
+        "totalStructuresDestroyed", "totalTimeTakenSec", "totalDamageEvents",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered commander profile storing real name, callsign, email, origin country, bio, preferred weapon, and server-verified role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "callsign": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "countryOrigin": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 320 },
+        "preferredWeapon": { "type": "string", "enum": ["jet", "tank", "mlrs"] },
+        "role": { "type": "string", "enum": ["commander", "super_admin"] },
+        "authProvider": { "type": "string", "enum": ["google.com", "password"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "email", "fullName", "callsign", "countryOrigin",
+        "city", "bio", "preferredWeapon", "role", "authProvider", "createdAt", "updatedAt"
+      ]
+    },
+    "FeedbackPost": {
+      "title": "FeedbackPost",
+      "description": "Community feedback, bug report, feature idea, or strategy tip shared by players and moderated by Super Admin.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorCallsign": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorCountry": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["feature", "bug", "balance", "strategy", "praise"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "status": { "type": "string", "enum": ["open", "planned", "shipped", "archived"] },
+        "adminReply": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "upvotes": { "type": "integer" },
+        "upvotedBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId", "authorName", "authorCallsign", "authorCountry", "category",
+        "title", "message", "status", "adminReply", "upvotes", "upvotedBy",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Live application configuration and command announcement managed exclusively by Super Admin.",
+      "type": "object",
+      "properties": {
+        "bannerText": { "type": "string", "minLength": 0, "maxLength": 220 },
+        "bannerTone": { "type": "string", "enum": ["info", "warning", "alert", "event"] },
+        "bannerEnabled": { "type": "boolean" },
+        "economyMultiplier": { "type": "number" },
+        "resourceMultiplier": { "type": "number" },
+        "featuredNationId": { "type": "string", "minLength": 2, "maxLength": 8, "pattern": "^[A-Z]{2,8}$" },
+        "maintenanceNote": { "type": "string", "minLength": 0, "maxLength": 220 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bannerText", "bannerTone", "bannerEnabled", "economyMultiplier",
+        "resourceMultiplier", "featuredNationId", "maintenanceNote", "updatedBy", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/warRecords/{recordId}": { "schema": { "$ref": "#/entities/WarRecord" } },
+    "/countryDamage/{docId}": { "schema": { "$ref": "#/entities/CountryDamage" } },
+    "/warLogs/{logId}": { "schema": { "$ref": "#/entities/WarLog" } },
+    "/campaignSummaries/{campaignId}": { "schema": { "$ref": "#/entities/CampaignSummary" } },
+    "/userProfiles/{userId}": { "schema": { "$ref": "#/entities/UserProfile" } },
+    "/feedbackPosts/{postId}": { "schema": { "$ref": "#/entities/FeedbackPost" } },
+    "/appConfig/{configId}": { "schema": { "$ref": "#/entities/AppConfig" } }
+  }
+}

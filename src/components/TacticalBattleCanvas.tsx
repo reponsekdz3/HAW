@@ -376,15 +376,28 @@ export function TacticalBattleView({
     };
 
     const spawnMegaExplosion = (x: number, y: number, heavy: boolean, mega: boolean, radius = 48) => {
-      // 1. Expanding white-gold supersonic shockwave rings
+      // 0. Blinding white-hot thermal core flash
       allocParticle({
         x,
         y,
         vx: 0,
         vy: 0,
-        maxLife: mega ? 0.68 : heavy ? 0.42 : 0.24,
-        size: mega ? radius * 1.35 : heavy ? radius * 1.05 : radius * 0.65,
-        color: '#fff2cc',
+        maxLife: mega ? 0.24 : heavy ? 0.16 : 0.1,
+        size: mega ? radius * 0.95 : heavy ? radius * 0.65 : radius * 0.42,
+        color: '#ffffff',
+        kind: 'fire',
+        drag: 1,
+      });
+
+      // 1. Expanding Wilson vapor dome + supersonic white-gold & orange shockwave rings
+      allocParticle({
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        maxLife: mega ? 0.72 : heavy ? 0.46 : 0.26,
+        size: mega ? radius * 1.55 : heavy ? radius * 1.18 : radius * 0.78,
+        color: '#fff6de',
         kind: 'ring',
         drag: 1,
       });
@@ -394,64 +407,93 @@ export function TacticalBattleView({
           y,
           vx: 0,
           vy: 0,
-          maxLife: mega ? 0.88 : 0.56,
-          size: mega ? radius * 1.75 : radius * 1.3,
-          color: '#ff9036',
+          maxLife: mega ? 0.94 : 0.62,
+          size: mega ? radius * 2.05 : radius * 1.52,
+          color: mega ? '#ff6a22' : '#ffa13d',
+          kind: 'ring',
+          drag: 1,
+        });
+        allocParticle({
+          x,
+          y,
+          vx: 0,
+          vy: 0,
+          maxLife: mega ? 1.12 : 0.7,
+          size: mega ? radius * 2.45 : radius * 1.75,
+          color: '#7df9ff',
           kind: 'ring',
           drag: 1,
         });
       }
 
       // 2. Blazing additive fireball tongues
-      const fireCount = mega ? 40 : heavy ? 18 : 7;
+      const fireCount = mega ? 48 : heavy ? 22 : 9;
       for (let i = 0; i < fireCount; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = (mega ? 30 : 18) + Math.random() * (mega ? 185 : heavy ? 95 : 42);
+        const spd = (mega ? 32 : 18) + Math.random() * (mega ? 210 : heavy ? 115 : 50);
         allocParticle({
-          x: x + (Math.random() - 0.5) * 14,
-          y: y + (Math.random() - 0.5) * 14,
+          x: x + (Math.random() - 0.5) * 16,
+          y: y + (Math.random() - 0.5) * 16,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
-          maxLife: (mega ? 0.55 : 0.28) + Math.random() * (mega ? 0.35 : 0.22),
-          size: (mega ? 22 : heavy ? 11 : 6) + Math.random() * (mega ? 18 : 8),
+          maxLife: (mega ? 0.62 : 0.32) + Math.random() * (mega ? 0.38 : 0.24),
+          size: (mega ? 25 : heavy ? 13 : 7) + Math.random() * (mega ? 22 : 9),
           color:
-            i % 3 === 0 ? '#fff9d6' : i % 3 === 1 ? '#ff9c29' : '#df391c',
+            i % 4 === 0 ? '#ffffff' : i % 4 === 1 ? '#ffe685' : i % 4 === 2 ? '#ff8b1f' : '#d92814',
           kind: 'fire',
-          drag: 0.9,
+          drag: 0.89,
         });
       }
 
-      // 3. Flying hot shrapnel sparks streaking outward
-      const sparkCount = mega ? 34 : heavy ? 16 : 6;
+      // 3. Flying incandescent shrapnel sparks & glowing embers
+      const sparkCount = mega ? 42 : heavy ? 20 : 8;
       for (let i = 0; i < sparkCount; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = (mega ? 160 : 90) + Math.random() * (mega ? 320 : 190);
+        const spd = (mega ? 180 : 105) + Math.random() * (mega ? 380 : 210);
         allocParticle({
           x,
           y,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
-          maxLife: 0.35 + Math.random() * 0.45,
-          size: mega ? 4 : 2.6,
-          color: '#ffd98a',
+          maxLife: 0.38 + Math.random() * 0.48,
+          size: mega ? 4.4 : 2.9,
+          color: i % 3 === 0 ? '#ffffff' : '#ffcf6b',
           kind: 'spark',
+          drag: 0.91,
+        });
+      }
+
+      // 4. Flying dark earth & concrete debris clods
+      const clodCount = mega ? 18 : heavy ? 8 : 3;
+      for (let i = 0; i < clodCount; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (mega ? 75 : 42) + Math.random() * (mega ? 160 : 95);
+        allocParticle({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 26,
+          maxLife: 0.55 + Math.random() * 0.35,
+          size: (mega ? 6 : 4) + Math.random() * 4,
+          color: i % 2 === 0 ? '#3b2b1d' : '#574331',
+          kind: 'dust',
           drag: 0.92,
         });
       }
 
-      // 4. Rising lingering charcoal smoke plumes
-      const smokeCount = mega ? 26 : heavy ? 12 : 4;
+      // 5. Rising lingering charcoal mushroom smoke plumes
+      const smokeCount = mega ? 32 : heavy ? 15 : 5;
       for (let i = 0; i < smokeCount; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = 12 + Math.random() * (mega ? 75 : 38);
+        const spd = 12 + Math.random() * (mega ? 82 : 42);
         allocParticle({
-          x: x + (Math.random() - 0.5) * (mega ? 28 : 12),
-          y: y + (Math.random() - 0.5) * (mega ? 28 : 12),
+          x: x + (Math.random() - 0.5) * (mega ? 32 : 14),
+          y: y + (Math.random() - 0.5) * (mega ? 32 : 14),
           vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd - 22,
-          maxLife: (mega ? 1.5 : 0.85) + Math.random() * 0.65,
-          size: (mega ? 26 : heavy ? 14 : 8) + Math.random() * (mega ? 18 : 10),
-          color: i % 2 === 0 ? '#1c1a18' : '#332c26',
+          vy: Math.sin(ang) * spd - (mega ? 34 : 22),
+          maxLife: (mega ? 1.85 : 1.0) + Math.random() * 0.75,
+          size: (mega ? 30 : heavy ? 16 : 9) + Math.random() * (mega ? 22 : 12),
+          color: i % 3 === 0 ? '#12100e' : i % 3 === 1 ? '#29221d' : '#40342b',
           kind: 'smoke',
           drag: 0.96,
         });
@@ -1223,7 +1265,7 @@ export function TacticalBattleView({
         <div className="war-panel rounded-md px-3.5 py-2 min-w-[190px] sm:min-w-[230px]">
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="flex items-center gap-2 min-w-0">
-              {playerDef && <FlagBadge flag={playerDef.flag} name={playerDef.name} size="sm" />}
+              {playerDef && <FlagBadge flag={playerDef.flag} name={playerDef.name} code={playerDef.id} size="sm" />}
               <span className="font-condensed font-bold tracking-wide text-sm text-[#efe8d8] truncate">
                 {playerDef?.shortName}
               </span>
@@ -1321,7 +1363,7 @@ export function TacticalBattleView({
               <span className="font-condensed font-bold tracking-wide text-sm text-[#efe8d8] truncate">
                 {enemyDef?.shortName}
               </span>
-              {enemyDef && <FlagBadge flag={enemyDef.flag} name={enemyDef.name} size="sm" />}
+              {enemyDef && <FlagBadge flag={enemyDef.flag} name={enemyDef.name} code={enemyDef.id} size="sm" />}
             </div>
           </div>
           <div className="w-full h-2 bg-black/60 rounded-sm overflow-hidden">
@@ -1521,6 +1563,86 @@ export function TacticalBattleView({
             className="war-btn-ghost rounded px-2.5 py-1.5 text-xs font-semibold text-[#c4dce9] whitespace-nowrap shrink-0"
           >
             Map
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Touch Controls (shown only on small/touch viewports) */}
+      <div className="md:hidden pointer-events-none fixed inset-x-3 bottom-[84px] flex items-end justify-between z-20">
+        <div className="pointer-events-auto grid grid-cols-3 gap-1 w-[114px]">
+          <div />
+          <button
+            aria-label="Move up"
+            onPointerDown={() => { heroInputRef.current.up = true; }}
+            onPointerUp={() => { heroInputRef.current.up = false; }}
+            onPointerCancel={() => { heroInputRef.current.up = false; }}
+            onPointerLeave={() => { heroInputRef.current.up = false; }}
+            className="w-9 h-9 rounded bg-black/55 border border-[#22f3ff]/40 text-[#7df9ff] text-xs font-bold active:bg-[#22f3ff]/30"
+          >
+            ▲
+          </button>
+          <div />
+          <button
+            aria-label="Move left"
+            onPointerDown={() => { heroInputRef.current.left = true; }}
+            onPointerUp={() => { heroInputRef.current.left = false; }}
+            onPointerCancel={() => { heroInputRef.current.left = false; }}
+            onPointerLeave={() => { heroInputRef.current.left = false; }}
+            className="w-9 h-9 rounded bg-black/55 border border-[#22f3ff]/40 text-[#7df9ff] text-xs font-bold active:bg-[#22f3ff]/30"
+          >
+            ◀
+          </button>
+          <button
+            aria-label="Move down"
+            onPointerDown={() => { heroInputRef.current.down = true; }}
+            onPointerUp={() => { heroInputRef.current.down = false; }}
+            onPointerCancel={() => { heroInputRef.current.down = false; }}
+            onPointerLeave={() => { heroInputRef.current.down = false; }}
+            className="w-9 h-9 rounded bg-black/55 border border-[#22f3ff]/40 text-[#7df9ff] text-xs font-bold active:bg-[#22f3ff]/30"
+          >
+            ▼
+          </button>
+          <button
+            aria-label="Move right"
+            onPointerDown={() => { heroInputRef.current.right = true; }}
+            onPointerUp={() => { heroInputRef.current.right = false; }}
+            onPointerCancel={() => { heroInputRef.current.right = false; }}
+            onPointerLeave={() => { heroInputRef.current.right = false; }}
+            className="w-9 h-9 rounded bg-black/55 border border-[#22f3ff]/40 text-[#7df9ff] text-xs font-bold active:bg-[#22f3ff]/30"
+          >
+            ▶
+          </button>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            aria-label="Fire machine gun"
+            onPointerDown={() => { heroInputRef.current.fireMg = true; }}
+            onPointerUp={() => { heroInputRef.current.fireMg = false; }}
+            onPointerCancel={() => { heroInputRef.current.fireMg = false; }}
+            onPointerLeave={() => { heroInputRef.current.fireMg = false; }}
+            className="w-11 h-11 rounded-full bg-black/60 border border-[#ffd166]/60 text-[#ffe08a] text-[10px] font-bold uppercase active:bg-[#ffd166]/30"
+          >
+            MG
+          </button>
+          <button
+            aria-label="Activate shield or flares"
+            onPointerDown={() => { heroInputRef.current.countermeasure = true; }}
+            onPointerUp={() => { heroInputRef.current.countermeasure = false; }}
+            onPointerCancel={() => { heroInputRef.current.countermeasure = false; }}
+            className="w-11 h-11 rounded-full bg-black/60 border border-[#39ff9e]/60 text-[#7fffc1] text-[10px] font-bold uppercase active:bg-[#39ff9e]/30"
+          >
+            SHD
+          </button>
+          <button
+            aria-label="Fire primary weapon"
+            onPointerDown={() => { heroInputRef.current.fire = true; }}
+            onPointerUp={() => { heroInputRef.current.fire = false; }}
+            onPointerCancel={() => { heroInputRef.current.fire = false; }}
+            onPointerLeave={() => { heroInputRef.current.fire = false; }}
+            className="w-14 h-14 rounded-full bg-[#ff3b5c]/35 border-2 border-[#ff6b86] text-white text-[11px] font-bold uppercase active:bg-[#ff3b5c]/65"
+          >
+            FIRE
           </button>
         </div>
       </div>

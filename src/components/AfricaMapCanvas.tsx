@@ -42,7 +42,7 @@ export interface MapBurstRequest {
 }
 
 interface AfricaMapCanvasProps {
-  mode: GameScreen;
+  mode: GameScreen | 'landing';
   campaignRef: React.MutableRefObject<CampaignState | null>;
   selectedCountryId: string | null;
   targetCountryId: string | null;
@@ -90,6 +90,61 @@ function createTerrainPattern(ctx: CanvasRenderingContext2D): CanvasPattern | nu
     octx.stroke();
   }
   return ctx.createPattern(off, 'repeat');
+}
+
+function createContinentalReliefCanvas(): HTMLCanvasElement {
+  const rw = 420;
+  const rh = 420;
+  const c = document.createElement('canvas');
+  c.width = rw;
+  c.height = rh;
+  const rctx = c.getContext('2d');
+  if (!rctx) return c;
+  const img = rctx.createImageData(rw, rh);
+  // Real African relief peaks in normalized [0..1] map coordinates (Atlas, Ahaggar, Tibesti, Ethiopian Highlands, Kilimanjaro, Drakensberg, Cameroon, Namib)
+  const ridges = [
+    { x: 0.24, y: 0.14, rx: 0.14, ry: 0.06, amp: 0.9 }, // Atlas Mountains
+    { x: 0.36, y: 0.27, rx: 0.08, ry: 0.07, amp: 0.6 }, // Ahaggar Massif
+    { x: 0.52, y: 0.29, rx: 0.08, ry: 0.06, amp: 0.72 }, // Tibesti
+    { x: 0.73, y: 0.42, rx: 0.09, ry: 0.08, amp: 1.0 }, // Ethiopian Highlands
+    { x: 0.69, y: 0.58, rx: 0.07, ry: 0.12, amp: 0.92 }, // East African Rift & Kilimanjaro
+    { x: 0.45, y: 0.48, rx: 0.05, ry: 0.06, amp: 0.7 }, // Mt Cameroon
+    { x: 0.58, y: 0.85, rx: 0.08, ry: 0.07, amp: 0.85 }, // Drakensberg
+    { x: 0.44, y: 0.78, rx: 0.07, ry: 0.09, amp: 0.55 }, // Namib / Bie Plateau
+    { x: 0.84, y: 0.74, rx: 0.04, ry: 0.1, amp: 0.68 }, // Madagascar spine
+  ];
+  const elev = (x: number, y: number) => {
+    const nx = x / rw;
+    const ny = y / rh;
+    let h =
+      0.34 +
+      0.08 * Math.sin(nx * 24 + Math.cos(ny * 20)) +
+      0.05 * Math.cos(nx * 52 - ny * 44) +
+      0.03 * Math.sin(nx * 96 + ny * 88);
+    for (const r of ridges) {
+      const dx = (nx - r.x) / r.rx;
+      const dy = (ny - r.y) / r.ry;
+      h += r.amp * 0.42 * Math.exp(-(dx * dx + dy * dy));
+    }
+    return h;
+  };
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const e = elev(x, y);
+      const ex = elev(x + 1, y);
+      const ey = elev(x, y + 1);
+      // NW solar hillshade
+      const shade = Math.max(0.42, Math.min(1.45, 1.0 + (e - ex) * 18 + (e - ey) * 16));
+      const idx = (y * rw + x) * 4;
+      const lum = Math.max(0, Math.min(255, Math.round(shade * 145)));
+      img.data[idx] = lum;
+      img.data[idx + 1] = lum;
+      img.data[idx + 2] = Math.min(255, Math.round(lum * 0.96));
+      img.data[idx + 3] = e > 0.52 ? 128 : 88;
+    }
+  }
+  rctx.putImageData(img, 0, 0);
+  return c;
 }
 
 function parseColorRgb(color: string): [number, number, number] {
@@ -201,17 +256,24 @@ export function AfricaMapCanvas({
   );
 
   const fitCamera = (w: number, h: number, instant = false) => {
-    const padX = w > 1080 ? 380 : w > 900 ? 180 : 28;
-    const padY = w > 900 ? 52 : 100;
+    const p = propsRef.current;
+    const isLanding = p.mode === 'landing';
+    const isMobile = w < 768;
+    const padX = isLanding
+      ? isMobile ? 28 : Math.min(460, w * 0.34)
+      : w > 1080 ? 380 : w > 900 ? 180 : 28;
+    const padY = isLanding ? (isMobile ? 160 : 76) : w > 900 ? 52 : 110;
     const zx = (w - padX) / MAP_WORLD_W;
     const zy = (h - padY) / MAP_WORLD_H;
-    const z = Math.max(0.36, Math.min(1.5, Math.min(zx, zy)));
+    const z = Math.max(0.32, Math.min(1.55, Math.min(zx, zy)));
     const cam = camRef.current;
-    // Shift slightly right of world center on wide screens so Africa sits balanced left of the inspector drawer
-    const xOffset = w > 1080 ? 150 / z : 0;
+    // Shift left on wide screens so Africa frames heroically on the right during landing, left during inspector
+    const xOffset = isLanding
+      ? isMobile ? 0 : -Math.min(220, w * 0.14) / z
+      : w > 1080 ? 150 / z : 0;
     cam.targetZoom = z;
     cam.targetX = MAP_WORLD_W / 2 + xOffset;
-    cam.targetY = MAP_WORLD_H / 2 + 4;
+    cam.targetY = MAP_WORLD_H / 2 + (isLanding && isMobile ? -40 / z : 4);
     if (instant) {
       cam.zoom = cam.targetZoom;
       cam.x = cam.targetX;
@@ -241,6 +303,7 @@ export function AfricaMapCanvas({
     const geom = getAfricaMapGeometry();
     geomRef.current = geom;
     const terrainPattern = createTerrainPattern(ctx);
+    const reliefCanvas = createContinentalReliefCanvas();
     const combinedAfricaPath = new Path2D();
     for (const pc of geom.countries) {
       combinedAfricaPath.addPath(pc.path2D);
@@ -330,14 +393,17 @@ export function AfricaMapCanvas({
         bctx.fill(pc.path2D);
       }
 
-      // 5. Topographic grain texture over Africa
+      // 5. Photorealistic Continental Hillshade Relief & Topographic Grain over Africa
+      bctx.save();
+      bctx.clip(combinedAfricaPath);
+      bctx.globalCompositeOperation = 'soft-light';
+      bctx.drawImage(reliefCanvas, 0, 0, MAP_WORLD_W, MAP_WORLD_H);
+      bctx.globalCompositeOperation = 'source-over';
       if (terrainPattern) {
-        bctx.save();
-        bctx.clip(combinedAfricaPath);
         bctx.fillStyle = terrainPattern;
         bctx.fillRect(0, 0, MAP_WORLD_W, MAP_WORLD_H);
-        bctx.restore();
       }
+      bctx.restore();
 
       // 6. Crisp territorial borders
       for (const pc of geom.countries) {
@@ -774,6 +840,54 @@ export function AfricaMapCanvas({
             ctx.fillText(`F${cState.fortLevel}`, cx + 19, badgeY);
           }
         }
+      }
+
+      // 7b. Live Strategic Command Air Corridors on Landing Page
+      if (p.mode === 'landing') {
+        const corridors: Array<[string, string, string]> = [
+          ['EGY', 'NGA', '#22f3ff'],
+          ['NGA', 'ZAF', '#ffd166'],
+          ['KEN', 'EGY', '#39ff9e'],
+          ['DZA', 'KEN', '#22f3ff'],
+          ['ZAF', 'KEN', '#22f3ff'],
+          ['MAR', 'NGA', '#ffd166'],
+          ['AGO', 'ETH', '#ff6b86'],
+          ['COD', 'ZAF', '#39ff9e'],
+        ];
+        corridors.forEach(([fromId, toId, color], idx) => {
+          const from = geom.countriesById[fromId];
+          const to = geom.countriesById[toId];
+          if (!from || !to) return;
+          const [x1, y1] = from.centroid;
+          const [x2, y2] = to.centroid;
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2 - Math.min(70, Math.hypot(x2 - x1, y2 - y1) * 0.22);
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.4;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([8, 8]);
+          ctx.lineDashOffset = -(now * 0.025 + idx * 14);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.quadraticCurveTo(mx, my, x2, y2);
+          ctx.stroke();
+
+          // Traveling neon recon pulse
+          const t = ((now * 0.00022 + idx * 0.17) % 1);
+          const inv = 1 - t;
+          const px = inv * inv * x1 + 2 * inv * t * mx + t * t * x2;
+          const py = inv * inv * y1 + 2 * inv * t * my + t * t * y2;
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 0.95;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
       }
 
       // 8. Active Assaults — curved brass/crimson vectors, real armored tanks, fighter jets & explosions
