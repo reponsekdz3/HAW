@@ -1,0 +1,6 @@
+{
+  "name": "HAW — How Africa Wished",
+  "description": "How Africa Wished: a neon tactical grand-strategy war game across Africa with detailed main battle tanks, stealth fighter jets, orbital EMP strikes, and live battlefield combat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
