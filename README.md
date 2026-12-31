@@ -11,7 +11,10 @@ HAW is a fictional Africa-wide grand-strategy and tactical simulation. It combin
 - Manage campaign resources, upgrades, diplomacy and alliances.
 - Play fictional tactical encounters with animated effects and audio feedback.
 - Review campaign history and personal progress when signed in.
-- Use keyboard and pointer/touch controls; reduced-motion and high-contrast preferences are respected.
+- Desktop: move with **WASD / arrow keys**; aim with the pointer; hold left-click or Space to fire.
+- Mobile: use the on-screen directional pad to move; drag/tap the battlefield to aim and hold to fire. The command deck remains touch-operable.
+- Keyboard shortcuts do not trigger while typing in text fields, and held-key repeat will not repeatedly spend command points.
+- Reduced-motion and high-contrast preferences are respected.
 
 ## Controls
 
