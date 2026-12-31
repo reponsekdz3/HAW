@@ -198,3 +198,115 @@ button:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* HAW visual polish: cinematic map treatment, legible HUD surfaces and touch-first controls. */
+:root {
+  color-scheme: dark;
+  --haw-glass: rgba(5, 13, 23, .82);
+  --haw-line: rgba(125, 225, 255, .24);
+  --haw-glow: rgba(34, 243, 255, .18);
+}
+body {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(21, 61, 79, .22), transparent 58%),
+    linear-gradient(145deg, #07111d 0%, #030811 72%, #081722 100%);
+}
+#root {
+  isolation: isolate;
+}
+canvas {
+  image-rendering: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button, [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+button:not(:disabled), [role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+.war-panel, .war-panel-soft {
+  border-color: var(--haw-line);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, .48),
+    0 0 28px var(--haw-glow),
+    inset 0 1px 0 rgba(220, 249, 255, .09);
+  -webkit-backdrop-filter: blur(14px) saturate(125%);
+  backdrop-filter: blur(14px) saturate(125%);
+}
+.war-panel {
+  background:
+    linear-gradient(145deg, rgba(11, 27, 41, .94), rgba(3, 10, 19, .92));
+}
+.war-panel-soft {
+  background:
+    linear-gradient(145deg, rgba(10, 24, 38, .88), rgba(3, 9, 17, .88));
+}
+.war-btn-primary, .war-btn-neon-gold, .war-btn-danger, .war-btn-emp, .war-btn-ghost {
+  min-height: 38px;
+  border-radius: 5px;
+  letter-spacing: .075em;
+}
+.war-btn-primary:focus-visible, .war-btn-neon-gold:focus-visible,
+.war-btn-danger:focus-visible, .war-btn-emp:focus-visible, .war-btn-ghost:focus-visible {
+  outline: 2px solid #e9fbff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgba(34, 243, 255, .2);
+}
+::selection {
+  color: #031018;
+  background: rgba(125, 249, 255, .85);
+}
+@keyframes haw-soft-pulse {
+  0%, 100% { opacity: .55; transform: scale(.98); }
+  50% { opacity: 1; transform: scale(1.02); }
+}
+@keyframes haw-scanline {
+  from { background-position-y: 0; }
+  to { background-position-y: 8px; }
+}
+.haw-live-indicator {
+  animation: haw-soft-pulse 2.4s ease-in-out infinite;
+}
+.haw-cinematic-overlay {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  opacity: .13;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 3px,
+    rgba(126, 220, 255, .12) 4px
+  );
+  mix-blend-mode: screen;
+}
+@media (max-width: 767px) {
+  .war-panel, .war-panel-soft {
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  button, [role="button"] {
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .haw-live-indicator, .haw-cinematic-overlay {
+    animation: none !important;
+  }
+}
+@media (prefers-contrast: more) {
+  .war-panel, .war-panel-soft {
+    border-color: rgba(180, 242, 255, .72);
+    background: rgba(2, 8, 15, .98);
+  }
+  .neon-text-cyan, .neon-text-gold {
+    text-shadow: none;
+  }
+}
