@@ -236,7 +236,11 @@ export function TacticalBattleView({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const k = e.key.toLowerCase();
+      const isMovementKey = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k);
+      if (e.repeat && !isMovementKey) return;
       if (k === 'w' || e.key === 'ArrowUp') heroInputRef.current.up = true;
       else if (k === 's' || e.key === 'ArrowDown') heroInputRef.current.down = true;
       else if (k === 'a' || e.key === 'ArrowLeft') heroInputRef.current.left = true;
@@ -1258,6 +1262,42 @@ export function TacticalBattleView({
         className="block w-full h-full cursor-crosshair"
         aria-label={`Tactical battle in ${theaterDef?.name ?? 'Africa'}`}
       />
+
+      {/* Touch movement pad: hold a direction to move; release to stop. */}
+      <div
+        className="pointer-events-auto fixed left-3 bottom-24 z-20 grid grid-cols-3 grid-rows-3 gap-1 md:hidden select-none"
+        aria-label="Touch movement controls"
+      >
+        {[
+          { key: 'up', label: '↑', col: '2', row: '1' },
+          { key: 'left', label: '←', col: '1', row: '2' },
+          { key: 'down', label: '↓', col: '2', row: '3' },
+          { key: 'right', label: '→', col: '3', row: '2' },
+        ].map((control) => (
+          <button
+            key={control.key}
+            type="button"
+            aria-label={`Move ${control.key}`}
+            className="h-12 w-12 rounded-lg border border-[#7df9ff]/45 bg-[#061522]/85 text-xl font-bold text-[#d8faff] shadow-lg active:bg-[#167b82]/80"
+            style={{ gridColumn: control.col, gridRow: control.row, touchAction: 'none' }}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              heroInputRef.current[control.key as 'up' | 'down' | 'left' | 'right'] = true;
+            }}
+            onPointerUp={() => {
+              heroInputRef.current[control.key as 'up' | 'down' | 'left' | 'right'] = false;
+            }}
+            onPointerCancel={() => {
+              heroInputRef.current[control.key as 'up' | 'down' | 'left' | 'right'] = false;
+            }}
+            onPointerLeave={() => {
+              heroInputRef.current[control.key as 'up' | 'down' | 'left' | 'right'] = false;
+            }}
+          >
+            {control.label}
+          </button>
+        ))}
+      </div>
 
       {/* Top Battlefield Bar */}
       <div className="pointer-events-none fixed inset-x-0 top-0 p-3 sm:p-4 flex items-start justify-between gap-3">
